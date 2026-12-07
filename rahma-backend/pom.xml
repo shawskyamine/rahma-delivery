@@ -12,7 +12,9 @@
 
   <modules>
     <module>common-lib</module>
-  </modules>
+  
+    <module>discovery-server</module>
+    </modules>
 
   <properties>
     <java.version>17</java.version>
@@ -101,3 +103,4 @@
     </pluginManagement>
   </build>
 </project>
+

@@ -44,6 +44,25 @@ services:
     networks:
       - rahma-net
 
+  discovery-server:
+    build:
+      context: ./rahma-backend
+      dockerfile: discovery-server/Dockerfile
+    container_name: rahma-discovery
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8761/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - rahma-net
+
   rustfs:
     image: rustfs/rustfs:latest
     container_name: rahma-rustfs

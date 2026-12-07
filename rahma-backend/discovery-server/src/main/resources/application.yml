@@ -1,0 +1,32 @@
+server:
+  port: 8761
+
+spring:
+  application:
+    name: discovery-server
+
+eureka:
+  instance:
+    hostname: discovery-server
+  client:
+    # The Eureka server itself must NOT register with itself, and must NOT try
+    # to fetch a registry it does not have yet.
+    register-with-eureka: false
+    fetch-registry: false
+    # Fix for JDK 17 + early Spring Cloud 2023.0.x: Jersey-based transport
+    # triggers a TransportClientFactories NPE. HTTP-only avoids it.
+    jersey:
+      enabled: false
+  server:
+    # Faster dev feedback (defaults are 90s)
+    eviction-interval-timer-in-ms: 15000
+    renewal-percent-threshold: 0.85
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
