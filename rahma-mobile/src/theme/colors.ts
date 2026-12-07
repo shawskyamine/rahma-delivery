@@ -4,6 +4,8 @@ export const colors = {
     offwhite: "#F7F5EF",
     navy:     "#203B59",
     sage:     "#A8BDAF",
+    lime:     "#9AF03A",
+
   },
   status: {
     success: "#2F7D5B",

@@ -15,6 +15,7 @@ e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repa
 6b9061a  docs: PROJECT_STATE.md — single-file full handoff (phases 0–1)
 9c8ea9b  brick-2: api-gateway (routes, JWT filter, header injection, CORS; multi-module Dockerfiles)
 <pending>  brick-3: user-service complete (register/login/me through gateway; host-built Docker pattern)
+<pending>  brick-4: mobile auth shell complete (RootNavigator, AuthStack, Login/Register, SecureStore session, axios refresh, lime accent) — M0 Skeleton done
 ```
 
 ---
@@ -65,6 +66,7 @@ e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repa
 5. **Maven `repackage` must be explicit** in every child POM. Parent uses BOM imports, not `spring-boot-starter-parent`, so `repackage` is **not** auto-bound. See §7 Bug 3.
 6. **Windows Firewall** blocks the phone from reaching Metro unless 8081 is allowed. One-time Admin fix in §7 Bug 6.
 7. **Docker build cache:** `user-service` now uses **host-built jar** pattern (Dockerfile only copies the jar). First build was 11 min; subsequent builds are ~15–20 s. `discovery-server` and `api-gateway` still use the old multi-stage Dockerfile pattern — they rarely change, but will be migrated at Brick 5.
+8. **Asset paths are case-sensitive in Metro.** Windows ignores case, Metro does not. Always use lowercase `.png` / `.tsx` / `.ts`. `rahma-delivery-logo.png` ≠ `Rahma-Delivery-Logo.PNG`. Also: relative paths differ per file depth — `WelcomeScreen.tsx` at `src/screens/auth/` needs `../../../assets/`, while `Logo.tsx` at `src/components/` needs `../../assets/`.
 
 ---
 
@@ -124,18 +126,18 @@ rahma-mobile/
 ├── App.tsx                       themed "Hello Rahma" + language switcher + palette preview
 ├── babel.config.js               babel-preset-expo + reanimated/plugin
 ├── metro.config.js               withNativeWind
-├── tailwind.config.js            rahma palette + status colors
+├── tailwind.config.js            rahma palette + status colors + lime
 ├── global.css                    @tailwind directives
 ├── nativewind-env.d.ts
 ├── .env                          EXPO_PUBLIC_API_URL=http://192.168.1.7:8080
 └── src/
-    ├── components/               Button.tsx · Card.tsx · SimulationBadge.tsx
+    ├── components/               Button.tsx · Card.tsx · SimulationBadge.tsx · Logo.tsx
     ├── i18n/                     fr.json · ar.json · en.json · index.ts
     ├── theme/                    colors.ts · paperTheme.ts
     └── (18 empty folders for future features)
 ```
 
-**Palette:** green `#173F35` · offwhite `#F7F5EF` · navy `#203B59` · sage `#A8BDAF` · success `#2F7D5B` · warning `#C98A1B` · danger `#B3423A`
+**Palette:** green `#173F35` · offwhite `#F7F5EF` · navy `#203B59` · sage `#A8BDAF` · **lime `#9AF03A`** · success `#2F7D5B` · warning `#C98A1B` · danger `#B3423A`
 **i18n:** FR / AR / EN with RTL flip via `I18nManager.forceRTL('ar')`
 **Verified on real Android phone** (Expo Go, same Wi-Fi `192.168.1.7`).
 
@@ -224,6 +226,66 @@ rahma-backend/user-service/
 - 6 tables in `rahma_user`: `users`, `organizations`, `volunteer_profiles`, `donor_profiles`, `refresh_tokens`, `flyway_schema_history`
 - BCrypt hash prefix: `$2a$12$` (cost factor 12, never plaintext)
 
+### ✅ Brick 4 — Mobile Auth Shell (pending commit) — **M0 Skeleton complete**
+
+**What works:** phone can register, log in, persist session, and land on the role-appropriate tab navigator.
+
+```
+rahma-mobile/src/
+├── navigation/
+│   ├── RootNavigator.tsx        (reads session, mounts AuthStack or role Tabs)
+│   ├── AuthStack.tsx            (Welcome → Login → Register)
+│   ├── BeneficiaryTabs.tsx      (Home · Requests · Profile)
+│   ├── VolunteerTabs.tsx        (Missions · Map · Profile)
+│   ├── DonorTabs.tsx            (Home · Donate · Profile)
+│   ├── AdminTabs.tsx            (Dashboard · Verifications · Profile)
+│   ├── tabBarStyles.ts          (shared tab bar styling — rahmaTabBarOptions)
+│   └── types.ts                 (typed route params per navigator)
+├── screens/auth/
+│   ├── WelcomeScreen.tsx        (redesigned: arch motif + lime halo + entrance animation + reduced-motion)
+│   ├── LoginScreen.tsx
+│   └── RegisterScreen.tsx
+├── features/auth/
+│   ├── LoginForm.tsx            (react-hook-form + zod, pre-filled for testing)
+│   ├── RegisterForm.tsx         (all fields + RoleSelector)
+│   └── RoleSelector.tsx         (Beneficiary / Volunteer / Donor pills)
+├── store/session.store.ts       (Zustand + expo-secure-store persistence)
+├── services/
+│   ├── api.ts                   (axios: JWT attach + 401 refresh interceptor)
+│   └── auth-api.ts              (register, login, refresh, logout)
+├── hooks/useAuth.ts             (login/register/logout helpers)
+├── components/
+│   └── Logo.tsx                 (reusable logo component)
+└── types/
+    ├── api.types.ts             (mirrors backend DTOs)
+    └── env.d.ts                 (EXPO_PUBLIC_API_URL typing)
+```
+
+**Verified on real Android phone (Expo Go):**
+
+- Welcome screen → Login → pre-filled `+212600000001` / `Passw0rd!` → login succeeds → lands on BeneficiaryTabs
+- Kill app → reopen → session persists (SecureStore) → still on BeneficiaryTabs
+- Profile → Logout → back to Welcome
+- Invalid password → inline "Invalid credentials" error box
+
+**Design system locked** — the Welcome screen sets the bar:
+
+- **Arch motif** echoing the logo's "a" with offset lime halo
+- **Lime accent** `#9AF03A` → `rahma.lime` in tailwind config
+- **Single entrance animation** with `AccessibilityInfo.isReduceMotionEnabled()` check
+- **Depth color** `#1E4A3E` (a step lighter than rahma-green) for layered backgrounds
+- **Safe-area insets** via `useSafeAreaInsets()` — never hardcoded paddings
+- **Accessibility labels** on every interactive element (`accessibilityRole`, `accessibilityLabel`)
+- **Line-height and letter-spacing explicit** on large type (`lineHeight: 42, letterSpacing: -0.5`)
+- **Trust line** in sage on every screen ("Every delivery is coordinated by a verified association.")
+- **`activeOpacity`** set on every `TouchableOpacity` (0.85 primary, 0.7 secondary)
+
+**Config additions:**
+
+- `tailwind.config.js` → `rahma.lime: "#9AF03A"`
+- `src/theme/colors.ts` → `lime: "#9AF03A"`
+- `src/theme/paperTheme.ts` → `onTertiary: colors.rahma.lime` (optional, future)
+
 ---
 
 ## 4 · Directory layout (current)
@@ -242,7 +304,18 @@ C:\Users\acer\Downloads\rahma\
 │   └── user-service/                  ← auth + users + orgs, port 8081
 └── rahma-mobile/
     ├── App.tsx · babel.config.js · metro.config.js · tailwind.config.js · global.css · .env
-    └── src/{components,i18n,theme}/ + 18 empty folders
+    ├── assets/rahma-delivery-logo.png
+    └── src/
+        ├── navigation/                ← RootNavigator, AuthStack, 4 Tabs, tabBarStyles, types
+        ├── screens/auth/              ← Welcome, Login, Register
+        ├── features/auth/             ← LoginForm, RegisterForm, RoleSelector
+        ├── store/                     ← session.store.ts
+        ├── services/                  ← api.ts, auth-api.ts
+        ├── hooks/                     ← useAuth.ts
+        ├── components/                ← Button, Card, SimulationBadge, Logo
+        ├── i18n/                      ← fr, ar, en
+        ├── theme/                     ← colors, paperTheme
+        └── types/                     ← api.types.ts, env.d.ts
 ```
 
 ---
@@ -289,7 +362,7 @@ Invoke-RestMethod -Uri http://localhost:8080/api/v1/auth/register -Method POST -
 cd rahma-backend; mvn -q clean install                       # silent = SUCCESS
 
 # Mobile
-cd ..\rahma-mobile; npx expo start --clear                   # QR → Expo Go → "Hello Rahma"
+cd ..\rahma-mobile; npx expo start --clear                   # QR → Expo Go → Welcome screen
 ```
 
 ---
@@ -433,6 +506,42 @@ docker compose up -d --force-recreate user-service                        # ~5 s
 **Total: ~25 s per iteration** (was 11 min).
 **Discovery-server and api-gateway** still use the old pattern — migrate at Brick 5.
 
+### Bug 13 — `handleSubmit` returns a Promise, `onPress` expects a sync handler
+
+**Symptom:** `Type '(e?: BaseSyntheticEvent) => Promise<void | undefined>' is not assignable to type '(event) => unknown'`.
+**Cause:** `handleSubmit(onSubmit)` returns an async function; `TouchableOpacity.onPress` is typed `(e) => void`.
+**Fix:** wrap in a thunk:
+
+```tsx
+// ❌ before
+<TouchableOpacity onPress={handleSubmit(onSubmit)}>
+// ✅ after
+<TouchableOpacity onPress={() => handleSubmit(onSubmit)()}>
+```
+
+### Bug 14 — Asset path not resolved (`Unable to resolve "../../assets/..."`)
+
+**Symptom:** Metro bundling fails, error shows a path that doesn't exist.
+**Cause:** wrong number of `../` for the file's depth, or wrong filename.
+**Path math:**
+
+- `src/screens/auth/WelcomeScreen.tsx` → `../../../assets/` (3 up)
+- `src/components/Logo.tsx` → `../../assets/` (2 up)
+- `src/navigation/...` → `../../assets/` (2 up)
+  **Fix:** count folders from the file to `rahma-mobile/`, then `assets/filename.png`. Also verify the actual filename with `Get-ChildItem assets\*.png`. Windows hides case, Metro doesn't — always lowercase `.png`.
+
+### Bug 15 — CSS import type error in `App.tsx`
+
+**Symptom:** `Cannot find module './global.css'` in `tsc --noEmit`.
+**Cause:** TypeScript doesn't know `.css` side-effect imports.
+**Fix (optional, skipped for now):** create `src/types/css.d.ts`:
+
+```ts
+declare module "*.css";
+```
+
+Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro handles CSS regardless.
+
 ---
 
 ## 8 · Port map (host)
@@ -469,74 +578,71 @@ docker compose up -d --force-recreate user-service                        # ~5 s
 12. **Compile after every file block** (`mvn -q clean install -pl <module> -am -DskipTests`) — catch errors early, not after 5 files.
 13. **Test on real Android phone** (Expo Go, same Wi-Fi) at the end of every mobile brick.
 14. **Update `PROJECT_STATE.md` at end of every brick** — it's the crash-proof handoff.
+15. **Design system:** every new screen follows the Welcome screen bar (arch motif, lime accent, entrance animation, safe-area insets, accessibility labels, trust line, `activeOpacity`).
 
 ---
 
 ## 10 · Roadmap (from `rahma-delivery-full-architecture-v1.md` §14)
 
-**We are at: Phase 1, bricks 0.1–3 done, Brick 4 next.**
+**We are at: Phase 1, bricks 0.1–4 done, Brick 5 next.**
 
-| Phase | Brick    | Deliverable                                                                                                                                                             | Milestone              |
-| ----- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| **1** | **4** ⏭️ | Mobile auth shell — `RootNavigator`, `AuthStack`, 4 role tab navigators, Login/Register wired to `POST /auth/*`, `expo-secure-store` session, axios refresh interceptor | **M0 Skeleton**        |
-| **2** | 5        | `inventory-service` — warehouses, products, stock, movements, reserve/release/commit, baskets, expiry                                                                   |                        |
-| **2** | 6        | `donation-service` — donations + items, publish/cancel/expire, campaigns, Iftar distribution points                                                                     |                        |
-| **2** | 7        | Mobile donor flows + admin inventory screens                                                                                                                            |                        |
-| **3** | 8        | `beneficiary-service` — household, docs → RustFS, verification, vulnerability score, aid requests, delivery OTP                                                         |                        |
-| **3** | 9        | Mobile beneficiary flows + admin verification queue                                                                                                                     |                        |
-| **4** | 10       | `matching-service` — Feign collectors, scoring engine, greedy assignment, proposals, approve/reject                                                                     |                        |
-| **4** | 11       | Mobile admin match approval                                                                                                                                             |                        |
-| **4** | 12       | `delivery-service` — offers to nearby volunteers, atomic accept, lifecycle, routes                                                                                      |                        |
-| **4** | 13       | `tracking-service` — tracking events, WebSocket live location, proof (photo + OTP), transparency hash chain                                                             |                        |
-| **4** | 14       | Mobile volunteer + tracking flows                                                                                                                                       | **M2 Core loop (MVP)** |
-| **4** | 15       | `notification-service` — templates fr/ar/en, Expo push, consume all events                                                                                              |                        |
-| **5** | 16       | `ai-prediction-service` (Python FastAPI) — demand, shortage, OR-Tools routes, impact report                                                                             |                        |
-| **5** | 17       | Integrate AI in Java (Resilience4j circuit breakers)                                                                                                                    |                        |
-| **5** | 18       | Mobile admin dashboards (KPIs, forecast, shortage, impact)                                                                                                              |                        |
-| **5** | 19       | Gaza simulation mode + badge everywhere                                                                                                                                 | **M3 Feature set**     |
-| **6** | 20–25    | Hardening: tests, security, privacy (Morocco 09-08 / CNDP), resilience, observability, UX polish                                                                        | **M4 Prod-ready**      |
-| **7** | 26–32    | CI/CD, prod infra, backups, staging→prod, store release, pilot, launch                                                                                                  | **M5 Live**            |
+| Phase | Brick    | Deliverable                                                                                                     | Milestone              |
+| ----- | -------- | --------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| **1** | 0.1–0.4  | Foundations + mobile shell                                                                                      |                        |
+| **1** | 1        | Discovery server (Eureka)                                                                                       |                        |
+| **1** | 2        | API Gateway (routes, JWT)                                                                                       |                        |
+| **1** | 3        | user-service (auth, users, orgs, profiles)                                                                      |                        |
+| **1** | 4 ✅     | Mobile auth shell (RootNavigator, AuthStack, Login/Register, SecureStore, axios refresh)                        | **M0 Skeleton ✅**     |
+| **2** | **5** ⏭️ | `inventory-service` — warehouses, products, stock, movements, reserve/release/commit, baskets, expiry           |                        |
+| **2** | 6        | `donation-service` — donations + items, publish/cancel/expire, campaigns, Iftar distribution points             |                        |
+| **2** | 7        | Mobile donor flows + admin inventory screens                                                                    |                        |
+| **3** | 8        | `beneficiary-service` — household, docs → RustFS, verification, vulnerability score, aid requests, delivery OTP |                        |
+| **3** | 9        | Mobile beneficiary flows + admin verification queue                                                             |                        |
+| **4** | 10       | `matching-service` — Feign collectors, scoring engine, greedy assignment, proposals, approve/reject             |                        |
+| **4** | 11       | Mobile admin match approval                                                                                     |                        |
+| **4** | 12       | `delivery-service` — offers to nearby volunteers, atomic accept, lifecycle, routes                              |                        |
+| **4** | 13       | `tracking-service` — tracking events, WebSocket live location, proof (photo + OTP), transparency hash chain     |                        |
+| **4** | 14       | Mobile volunteer + tracking flows                                                                               | **M2 Core loop (MVP)** |
+| **4** | 15       | `notification-service` — templates fr/ar/en, Expo push, consume all events                                      |                        |
+| **5** | 16       | `ai-prediction-service` (Python FastAPI) — demand, shortage, OR-Tools routes, impact report                     |                        |
+| **5** | 17       | Integrate AI in Java (Resilience4j circuit breakers)                                                            |                        |
+| **5** | 18       | Mobile admin dashboards (KPIs, forecast, shortage, impact)                                                      |                        |
+| **5** | 19       | Gaza simulation mode + badge everywhere                                                                         | **M3 Feature set**     |
+| **6** | 20–25    | Hardening: tests, security, privacy (Morocco 09-08 / CNDP), resilience, observability, UX polish                | **M4 Prod-ready**      |
+| **7** | 26–32    | CI/CD, prod infra, backups, staging→prod, store release, pilot, launch                                          | **M5 Live**            |
 
 **Course cut line:** bricks 0–14 = milestone **M2** (full donation → match → delivery → proof loop). Add 15/16/18 for notifications + AI + dashboard. Bricks 22–25 can be documented as future work.
 
 ---
 
-## 11 · Immediate next step — Brick 4: mobile auth shell
+## 11 · Immediate next step — Brick 5: inventory-service
 
-**Goal:** wire the Expo app to the live backend. After Brick 4, the phone can register, log in, store the JWT, and land on the correct role navigator.
+**Goal:** warehouses, products, stock, movements, reserve/release/commit, basket templates, expiry job.
 
-**DoD (M0 Skeleton complete):**
+**Why it's next:** matching-service (Brick 10) needs inventory stock as a source, so inventory must exist before matching. donation-service (Brick 6) also touches stock for non-perishable auto-receive.
 
-- [ ] App opens to Welcome screen (themed)
-- [ ] Tap Login → Login screen
-- [ ] Enter `+212600000001` / `Passw0rd!` → tap Login
-- [ ] App receives tokens + user, stores in `expo-secure-store`
-- [ ] Navigates to `BeneficiaryTabs` (user is BENEFICIARY)
-- [ ] Kill app, reopen → **still logged in** (token persisted)
-- [ ] Logout → back to Welcome
-- [ ] Invalid password → inline error
+**DoD:**
 
-**Files to create (~15):**
+- [ ] `inventory-service` on port 8083, healthy
+- [ ] Flyway migration creates: `warehouses`, `products`, `stock_items`, `stock_movements`, `basket_templates`, `basket_template_items`, `assembled_baskets`
+- [ ] Seed data: 20 Ramadan staple products (dates, flour, oil, sugar, rice, milk, harira ingredients), 2 warehouses
+- [ ] `POST /api/v1/stock/reserve` is **concurrency-safe** (optimistic lock `@Version`, throws `INSUFFICIENT_STOCK`)
+- [ ] `stock.low` event published when quantity ≤ minThreshold
+- [ ] Eureka shows `INVENTORY-SERVICE` registered
+- [ ] Smoke test: reserve → commit → release cycle via gateway
 
-- `navigation/RootNavigator.tsx` — reads session status, mounts AuthStack or role Tabs
-- `navigation/AuthStack.tsx` — Welcome → Login → Register → RoleSelect
-- `navigation/{BeneficiaryTabs,VolunteerTabs,DonorTabs,AdminTabs}.tsx` — 4 empty tab navigators
-- `navigation/types.ts` — typed route params
-- `store/session.store.ts` — Zustand: `{ user, accessToken, refreshToken, status: 'loading'|'anonymous'|'authenticated', login(), logout(), hydrate() }`
-- `services/api.ts` — axios instance, baseURL = `EXPO_PUBLIC_API_URL`, interceptors (attach JWT, refresh on 401)
-- `services/auth-api.ts` — `register`, `login`, `refresh`, `logout`
-- `features/auth/LoginForm.tsx`, `RegisterForm.tsx`, `RoleSelector.tsx`
-- `screens/auth/WelcomeScreen.tsx`, `LoginScreen.tsx`, `RegisterScreen.tsx`
-- `hooks/useAuth.ts`
-- `App.tsx` — updated to use `RootNavigator` + hydrate session on mount
+**Files to create (~30):** entities, DTOs, repository, service, controller, Flyway `V1__init.sql` + `R2__seed_products.sql`, `application.yml`, Dockerfile (host-built jar pattern).
 
 **Prerequisites:**
 
-- `npm install zustand axios expo-secure-store @react-navigation/native @react-navigation/native-stack @react-navigation/bottom-tabs react-hook-form zod @hookform/resolvers`
-- Phone on same Wi-Fi, Expo Go installed
-- Backend running (`docker compose ps` all healthy)
+- `rahma_inventory` DB exists (already created in Brick 0.2)
+- PostGIS enabled (already done)
+- `docker-compose.yml` gets a new `inventory-service` block on port 8083
+- `.env` no new vars needed (uses existing `POSTGRES_*`, `RABBITMQ_*`)
 
-**Estimated time:** 30–45 min, 2 rounds.
+**Estimated time:** 90–120 min across 4 rounds (3A-style: POM+entities, DTOs+mappers+repositories, services, controllers+Docker+smoke).
+
+**Before starting Brick 5, do the batch Dockerfile migration** (see §7 Bug 12): convert `discovery-server` and `api-gateway` to host-built jar pattern in one commit. Saves ~30 minutes over the next 4 services.
 
 ---
 
@@ -558,7 +664,7 @@ docker compose up -d --force-recreate user-service                        # ~5 s
 
 If a fresh session starts, paste this file's path and say:
 
-> "Read `C:\Users\acer\Downloads\rahma\PROJECT_STATE.md` completely. We're at the end of Brick 3 (user-service register/login/me works through gateway). Continue with Brick 4 — mobile auth shell. Follow the conventions in §9, the DoD and file list in §11, and check the quirks in §2."
+> "Read `C:\Users\acer\Downloads\rahma\PROJECT_STATE.md` completely. We're at the end of Brick 4 (mobile auth shell complete, M0 Skeleton done). Continue with Brick 5 — inventory-service. Follow the conventions in §9, the DoD and file list in §11, and check the quirks in §2."
 
 The assistant has everything it needs in this file. No context loss.
 

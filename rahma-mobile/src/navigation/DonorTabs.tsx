@@ -1,0 +1,39 @@
+import React from 'react';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { View, Text, TouchableOpacity } from 'react-native';
+import type { DonorTabParamList } from './types';
+import { useAuth } from '../hooks/useAuth';
+
+const Tab = createBottomTabNavigator<DonorTabParamList>();
+
+function Placeholder({ title }: { title: string }) {
+  return (
+    <View className="flex-1 bg-rahma-offwhite p-6">
+      <Text className="text-xl font-bold text-rahma-green">{title}</Text>
+    </View>
+  );
+}
+
+function ProfileScreen() {
+  const { user, logout } = useAuth();
+  return (
+    <View className="flex-1 bg-rahma-offwhite p-6">
+      <Text className="text-xl font-bold text-rahma-green mb-2">Profile</Text>
+      <Text className="text-rahma-navy">{user?.fullName}</Text>
+      <Text className="text-rahma-navy mb-6">Role: {user?.role}</Text>
+      <TouchableOpacity onPress={logout} className="bg-status-danger px-6 py-3 rounded-xl items-center">
+        <Text className="text-white font-semibold">Logout</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+export default function DonorTabs() {
+  return (
+    <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: '#173F35', tabBarInactiveTintColor: '#A8BDAF' }}>
+      <Tab.Screen name="Home" children={() => <Placeholder title="Donor Home" />} />
+      <Tab.Screen name="Donate" children={() => <Placeholder title="Donate" />} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
+    </Tab.Navigator>
+  );
+}
