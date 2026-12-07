@@ -1,17 +1,20 @@
 # Rahma Delivery — Complete Project State (single file)
 
-> **Read me first.** This is the entire project in one file: what's built, how to run it, every bug we hit and how we fixed it, the conventions, the roadmap, and the next exact step. If context is lost, a fresh session can read this top-to-bottom and continue without asking anything.
+> **Read me first.** Everything in one file: what's built, how to run it, every bug we hit and fixed, conventions, roadmap, next step. If context is lost, a fresh session reads this top-to-bottom and continues without asking anything.
 
 **Last updated:** 2026-12-07 · **Repo:** https://github.com/shawskyamine/rahma-delivery · **Local:** `C:\Users\acer\Downloads\rahma` · **Branch:** `main` · **Architecture spec:** `rahma-delivery-full-architecture-v1.md` (external)
 
-**Commit log at time of writing:**
+**Commit log (chronological):**
 
 ```
 7b80dff  brick-0.1: repo skeleton
 88c73fb  brick-0.2: docker-compose with PostGIS, RabbitMQ, RustFS (host 5433)
 189d40c  brick-0.3: parent pom (Java 17) + common-lib (enums, DTOs, event catalog, security)
 6d0c304  brick-0.4: Expo mobile shell (palette, i18n fr/ar/en, RTL, Hello Rahma, code-workspace)
-brick-1  discovery-server (Eureka, 8761) — commit + push pending at time of writing
+e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repackage)
+6b9061a  docs: PROJECT_STATE.md — single-file full handoff (phases 0–1)
+9c8ea9b  brick-2: api-gateway (routes, JWT filter, header injection, CORS; multi-module Dockerfiles)
+<pending>  brick-3: user-service complete (register/login/me through gateway; host-built Docker pattern)
 ```
 
 ---
@@ -20,13 +23,13 @@ brick-1  discovery-server (Eureka, 8761) — commit + push pending at time of wr
 
 **Rahma Delivery** — mobile platform connecting donors, restaurants, suppliers, associations, volunteers and families in need to coordinate delivery of food & essential products.
 
-- **Primary:** Ramadan in Morocco (Iftar meals, food baskets).
-- **Secondary:** Gaza-inspired humanitarian logistics prototype on **simulated data only** (`scenario = GAZA_SIMULATION`). Never claims to coordinate real deliveries in a conflict zone. Every screen with simulated data carries a **SimulationBadge**.
-- **Context:** student project, "application mobile microservices de gestion de livraison".
+- **Primary:** Ramadan in Morocco (Iftar meals, food baskets)
+- **Secondary:** Gaza-inspired humanitarian logistics prototype on **simulated data only** (`scenario = GAZA_SIMULATION`). Never claims to coordinate real deliveries in a conflict zone. Every simulated screen carries a `SimulationBadge`.
+- **Context:** student project, "application mobile microservices de gestion de livraison"
 
-**Four functional modules:** ① food donation & Iftar meals · ② food baskets & essential supplies · ③ humanitarian delivery coordination · ④ donation tracking & transparency.
+**Four functional modules:** ① food donation & Iftar meals · ② food baskets & essentials · ③ humanitarian delivery coordination · ④ donation tracking & transparency.
 
-**AI features (Python, open-source only, no paid API):** demand forecast · deterministic match scoring (never LLM decides) · OR-Tools VRP routes · shortage prediction · template-based impact report.
+**AI features (Python, open-source only):** demand forecast · deterministic matching · OR-Tools routes · shortage prediction · templated impact reports.
 
 ---
 
@@ -37,14 +40,14 @@ brick-1  discovery-server (Eureka, 8761) — commit + push pending at time of wr
 | OS                    | Windows 11 Home x64                                       | 10.0.26200                                                |
 | Node                  | via **nvm-windows**                                       | **v22.17.0** (active) — required ≥22.13.0 for Expo SDK 58 |
 | npm                   | bundled                                                   | 10.9.2                                                    |
-| Java                  | OpenJDK                                                   | **17.0.12 LTS**                                           |
+| Java                  | OpenJDK                                                   | **17.0.21** (in Docker) / 17.0.12 host LTS                |
 | Maven compiler plugin | Apache                                                    | 3.13.0                                                    |
 | Docker Engine         | Docker Desktop                                            | 29.9.2                                                    |
 | Docker Compose        | —                                                         | v5.6.1                                                    |
 | Git                   | —                                                         | 2.50.1                                                    |
 | Mobile                | Expo SDK                                                  | **58**                                                    |
 | Mobile UI             | NativeWind + React Native Paper                           | latest                                                    |
-| Backend               | Spring Boot                                               | **3.3.5** declared (⚠ §9)                                 |
+| Backend               | Spring Boot                                               | **3.3.5** (confirmed in container logs)                   |
 | Spring Cloud          | —                                                         | **2023.0.3**                                              |
 | DB                    | PostGIS                                                   | **16-3.4**                                                |
 | Broker                | RabbitMQ                                                  | 3.13-management                                           |
@@ -53,14 +56,15 @@ brick-1  discovery-server (Eureka, 8761) — commit + push pending at time of wr
 ### ⚠️ Critical environment quirks — read before touching anything
 
 1. **Node version.** `node -v` **must** print `v22.17.0`. If it prints `20.x`, do: Admin PowerShell → `nvm use 22.17.0` → close & reopen terminal.
-2. **Port 5432 is taken** by a local Postgres. Docker Postgres uses **host port 5433** → container 5432. Every service's JDBC URL must use `localhost:5433` (or `postgres:5432` inside Docker network). Never `5432` from the host.
+2. **Port 5432 is taken** by a local Postgres. Docker Postgres uses **host port 5433** → container 5432. Services inside Docker use `postgres:5432`; anything from host uses `localhost:5433`. Never `localhost:5432`.
 3. **PowerShell 5.1 writes UTF-8 BOM** with `Set-Content -Encoding UTF8`. Java rejects BOMs (`illegal character: '\ufeff'`). **Every file write must use:**
    ```powershell
    [System.IO.File]::WriteAllText($path, $content, (New-Object System.Text.UTF8Encoding($false)))
    ```
-4. **Never paste YAML/XML/JSON into PowerShell.** It parses them as PowerShell → `Missing expression after unary operator '-'`. Edit those files in **VS Code** or **Notepad**; use PowerShell only for _commands_.
-5. **Maven `repackage` must be explicit** in every child POM. The parent uses BOM imports, not `spring-boot-starter-parent`, so `repackage` is **not** auto-bound. See §7 Bug 3.
-6. **Windows Firewall** blocks the phone from reaching Metro unless port 8081 is allowed. One-time Admin fix in §7 Bug 6.
+4. **Never paste YAML/XML/JSON into PowerShell.** It parses them as PowerShell → `Missing expression after unary operator '-'`. Edit those files in **VS Code** or **Notepad**; PowerShell is only for _commands_. (If you see a `~/projects/...$` prompt, you're in WSL/bash — not PowerShell. Type `exit`.)
+5. **Maven `repackage` must be explicit** in every child POM. Parent uses BOM imports, not `spring-boot-starter-parent`, so `repackage` is **not** auto-bound. See §7 Bug 3.
+6. **Windows Firewall** blocks the phone from reaching Metro unless 8081 is allowed. One-time Admin fix in §7 Bug 6.
+7. **Docker build cache:** `user-service` now uses **host-built jar** pattern (Dockerfile only copies the jar). First build was 11 min; subsequent builds are ~15–20 s. `discovery-server` and `api-gateway` still use the old multi-stage Dockerfile pattern — they rarely change, but will be migrated at Brick 5.
 
 ---
 
@@ -68,23 +72,32 @@ brick-1  discovery-server (Eureka, 8761) — commit + push pending at time of wr
 
 ### ✅ Brick 0.1 — Repo skeleton (`7b80dff`)
 
-Files: `.gitignore`, `.editorconfig`, `.env.example`, `README.md`
+`.gitignore`, `.editorconfig`, `.env.example`, `README.md`
 
 ### ✅ Brick 0.2 — Docker infrastructure (`88c73fb`)
 
-Files: `docker-compose.yml`, `docker/init-databases.sql`
+**Files:** `docker-compose.yml`, `docker/init-databases.sql`
 
-| Container         | Image                          | Host ports      | Status  |
-| ----------------- | ------------------------------ | --------------- | ------- |
-| `rahma-postgres`  | `postgis/postgis:16-3.4`       | **5433** → 5432 | healthy |
-| `rahma-rabbitmq`  | `rabbitmq:3.13-management`     | 5672, 15672     | healthy |
-| `rahma-rustfs`    | `rustfs/rustfs:latest`         | 9000, 9001      | healthy |
-| `rahma-discovery` | local `rahma-discovery-server` | **8761**        | healthy |
+| Container         | Image                      | Host ports      | Status  |
+| ----------------- | -------------------------- | --------------- | ------- |
+| `rahma-postgres`  | `postgis/postgis:16-3.4`   | **5433** → 5432 | healthy |
+| `rahma-rabbitmq`  | `rabbitmq:3.13-management` | 5672, 15672     | healthy |
+| `rahma-rustfs`    | `rustfs/rustfs:latest`     | 9000, 9001      | healthy |
+| `rahma-discovery` | local build                | **8761**        | healthy |
+| `rahma-gateway`   | local build                | **8080**        | healthy |
+| `rahma-user`      | local build                | **8081**        | healthy |
 
 **9 databases** auto-created via `docker/init-databases.sql`:
 `rahma_user`, `rahma_donation`, `rahma_inventory`, `rahma_beneficiary`, `rahma_matching`, `rahma_delivery`, `rahma_tracking`, `rahma_notification`, `rahma_ai`
 
 **PostGIS** enabled in: `rahma_inventory`, `rahma_beneficiary`, `rahma_delivery`, `rahma_tracking`.
+
+**Verify:**
+
+```powershell
+docker compose ps                                                 # 6 containers, all healthy
+docker exec -it rahma-postgres psql -U rahma -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'rahma_%';"
+```
 
 ### ✅ Brick 0.3 — Parent POM + `common-lib` (`189d40c`)
 
@@ -100,16 +113,16 @@ rahma-backend/
         └── events/         DomainEvent, EventTypes + 20 event records
 ```
 
-**20 event records** — Donation×3 · Campaign×1 · Beneficiary×2 · AidRequest×2 · Stock×2 · Matching×3 · Delivery×6 · Proof×1. All use **nested** `Item`/`Pickup`/`Dropoff` records (see §7 Bug 4 for trade-off).
+**20 event records** — Donation×3 · Campaign×1 · Beneficiary×2 · AidRequest×2 · Stock×2 · Matching×3 · Delivery×6 · Proof×1. All use nested `Item`/`Pickup`/`Dropoff` records (see §7 Bug 4).
 
-Build check: `cd rahma-backend; mvn -q clean install` → **silent = BUILD SUCCESS**.
+Build: `cd rahma-backend; mvn -q clean install` → **silent = BUILD SUCCESS**.
 
 ### ✅ Brick 0.4 — Expo mobile shell (`6d0c304`)
 
 ```
 rahma-mobile/
 ├── App.tsx                       themed "Hello Rahma" + language switcher + palette preview
-├── babel.config.js               babel-preset-expo + react-native-reanimated/plugin
+├── babel.config.js               babel-preset-expo + reanimated/plugin
 ├── metro.config.js               withNativeWind
 ├── tailwind.config.js            rahma palette + status colors
 ├── global.css                    @tailwind directives
@@ -119,24 +132,22 @@ rahma-mobile/
     ├── components/               Button.tsx · Card.tsx · SimulationBadge.tsx
     ├── i18n/                     fr.json · ar.json · en.json · index.ts
     ├── theme/                    colors.ts · paperTheme.ts
-    └── (18 empty folders: navigation, screens/{auth,beneficiary,volunteer,donor,admin},
-        features/{auth,donations,delivery,tracking}, services, hooks, store, types, utils, mocks)
+    └── (18 empty folders for future features)
 ```
 
-**Palette:** green `#173F35` · offwhite `#F7F5EF` · navy `#203B59` · sage `#A8BDAF`
-**Status:** success `#2F7D5B` · warning `#C98A1B` · danger `#B3423A`
+**Palette:** green `#173F35` · offwhite `#F7F5EF` · navy `#203B59` · sage `#A8BDAF` · success `#2F7D5B` · warning `#C98A1B` · danger `#B3423A`
 **i18n:** FR / AR / EN with RTL flip via `I18nManager.forceRTL('ar')`
-**Verified on real Android phone** (Expo Go, same Wi-Fi).
+**Verified on real Android phone** (Expo Go, same Wi-Fi `192.168.1.7`).
 
-**Also created:** `rahma.code-workspace` (VS Code multi-root workspace — kills Java red-squiggle issue).
+**Also created:** `rahma.code-workspace` (VS Code multi-root — kills Java red-squiggle issue).
 
-### ✅ Brick 1 — Discovery Server (Eureka) _(commit/push pending)_
+### ✅ Brick 1 — Discovery Server (Eureka) (`e34ccb3`)
 
-**Port 8761** · `Up (healthy)` · fat jar 55 MB · `/actuator/health` returns `UP` · dashboard live.
+**Port 8761** · `Up (healthy)` · `/actuator/health` returns `UP` · dashboard live at http://localhost:8761
 
 ```
 rahma-backend/discovery-server/
-├── pom.xml                          (finalName=discovery-server + explicit repackage)
+├── pom.xml                          (finalName=discovery-server, explicit repackage)
 ├── Dockerfile                       (multi-stage, exact-filename COPY)
 └── src/main/
     ├── java/com/rahma/discovery/DiscoveryServerApplication.java
@@ -152,7 +163,66 @@ eureka.client.fetch-registry: false
 eureka.client.jersey.enabled: false # JDK 17 fix (TransportClientFactories NPE)
 ```
 
-Also edited in brick 1: `rahma-backend/pom.xml` (added `<module>discovery-server</module>`), `docker-compose.yml` (added `discovery-server` service).
+**Note:** discovery-server does NOT appear in its own instance list — that's correct by design (`register-with-eureka: false`).
+
+### ✅ Brick 2 — API Gateway (`9c8ea9b`)
+
+**Port 8080** · `Up (healthy)` · routes for all 8 future services pre-declared · JWT filter + header injection working
+
+```
+rahma-backend/api-gateway/
+├── pom.xml
+├── Dockerfile                              (multi-stage, copies ALL modules)
+└── src/main/
+    ├── java/com/rahma/gateway/
+    │   ├── GatewayApplication.java
+    │   ├── config/CorsConfig.java
+    │   └── security/JwtAuthFilter.java     (validates JWT, injects X-User-Id/Role/Org-Id)
+    └── resources/application.yml           (routes, CORS, JWT secret from env)
+```
+
+**DoD verified:**
+
+- `curl http://localhost:8080/api/v1/users/me` (no token) → **401** `MISSING_TOKEN`
+- `curl http://localhost:8080/api/v1/campaigns/public` (no token) → **503** (public path bypasses auth, donation-service missing)
+- Eureka dashboard shows **API-GATEWAY** registered
+
+Public paths (bypass JWT): `/api/v1/auth/**`, `/api/v1/campaigns/public`, `/api/v1/distribution-points/public`, `/api/v1/impact/public`, `/actuator/**`
+
+### ✅ Brick 3 — user-service (pending commit)
+
+**Port 8081** · `Up (healthy)` · Flyway migration ran · **register / login / me all working through gateway**
+
+```
+rahma-backend/user-service/
+├── pom.xml                          (JPA, Flyway, Postgres, JWT, BCrypt, MapStruct, Eureka)
+├── Dockerfile                       (host-built jar pattern: only copies user-service.jar)
+└── src/main/
+    ├── java/com/rahma/user/
+    │   ├── UserServiceApplication.java         (@SpringBootApplication, @EnableDiscoveryClient, @EnableJpaAuditing)
+    │   ├── config/                             PasswordConfig, WebConfig, CurrentUserArgumentResolver
+    │   ├── controller/                         AuthController, UserController, OrganizationController, VolunteerController, DonorController
+    │   ├── dto/request/                        RegisterRequest, LoginRequest, RefreshRequest, UpdateUserRequest, UpdateAvailabilityRequest, UpdateLocationRequest
+    │   ├── dto/response/                       AuthResponse, UserResponse, OrganizationResponse, VolunteerProfileResponse, DonorProfileResponse
+    │   ├── entity/                             BaseEntity, User, Organization, VolunteerProfile, DonorProfile, RefreshToken
+    │   ├── enums/                              UserStatus, OrganizationType, DonorType, VehicleType
+    │   ├── exception/                          GlobalExceptionHandler
+    │   ├── mapper/                             UserMapper, OrganizationMapper (MapStruct)
+    │   ├── repository/                         UserRepository, OrganizationRepository, VolunteerProfileRepository, DonorProfileRepository, RefreshTokenRepository
+    │   └── service/                            AuthService, UserService, OrganizationService, VolunteerService, DonorService, JwtService
+    └── resources/
+        ├── application.yml                     (port 8081, datasource, Flyway, JWT, Eureka)
+        └── db/migration/V1__init.sql           (5 tables: users, organizations, volunteer_profiles, donor_profiles, refresh_tokens)
+```
+
+**Verified end-to-end through gateway:**
+
+- `POST /api/v1/auth/register` → 200 with accessToken + refreshToken + user object
+- `POST /api/v1/auth/login` → 200 with new tokens
+- `GET /api/v1/users/me` with Bearer token → 200 with same user object
+- DB has 1 row: `+212600000001` / `Test User` / `BENEFICIARY` / `PENDING_VERIFICATION`
+- 6 tables in `rahma_user`: `users`, `organizations`, `volunteer_profiles`, `donor_profiles`, `refresh_tokens`, `flyway_schema_history`
+- BCrypt hash prefix: `$2a$12$` (cost factor 12, never plaintext)
 
 ---
 
@@ -161,13 +231,15 @@ Also edited in brick 1: `rahma-backend/pom.xml` (added `<module>discovery-server
 ```
 C:\Users\acer\Downloads\rahma\
 ├── .editorconfig · .env · .env.example · .gitignore · README.md · PROJECT_STATE.md
-├── docker-compose.yml                 ← postgres, rabbitmq, discovery-server, rustfs
+├── docker-compose.yml                 ← 6 services: postgres, rabbitmq, discovery-server, api-gateway, user-service, rustfs
 ├── rahma.code-workspace
-├── docker/init-databases.sql          ← 9 DBs + PostGIS extensions
+├── docker/init-databases.sql          ← 9 DBs + PostGIS
 ├── rahma-backend/
-│   ├── pom.xml                        ← modules: common-lib, discovery-server
-│   ├── common-lib/                    ← 31 java files
-│   └── discovery-server/              ← Eureka, port 8761
+│   ├── pom.xml                        ← modules: common-lib, discovery-server, api-gateway, user-service
+│   ├── common-lib/                    ← 31 java files (enums, DTOs, events, security)
+│   ├── discovery-server/              ← Eureka, port 8761
+│   ├── api-gateway/                   ← routes + JWT, port 8080
+│   └── user-service/                  ← auth + users + orgs, port 8081
 └── rahma-mobile/
     ├── App.tsx · babel.config.js · metro.config.js · tailwind.config.js · global.css · .env
     └── src/{components,i18n,theme}/ + 18 empty folders
@@ -193,11 +265,30 @@ cd rahma-mobile; npm install; npx expo start --clear
 ## 6 · Verification (smoke test)
 
 ```powershell
-docker compose ps                                            # 4× (healthy)
+# Containers
+docker compose ps                                            # 6× (healthy)
+
+# Databases
 docker exec -it rahma-postgres psql -U rahma -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'rahma_%';"  # 9 rows
-docker exec -it rahma-postgres psql -U rahma -d rahma_delivery -c "SELECT postgis_version();"  # 3.4…
-Invoke-RestMethod http://localhost:8761/actuator/health      # status UP
+
+# PostGIS
+docker exec -it rahma-postgres psql -U rahma -d rahma_delivery -c "SELECT postgis_version();"
+
+# Eureka instances
+(Invoke-RestMethod http://localhost:8761/eureka/apps -Headers @{Accept='application/json'}).applications.application.name
+# expect: API-GATEWAY, USER-SERVICE
+
+# Gateway health
+Invoke-RestMethod http://localhost:8080/actuator/health      # UP
+
+# Full smoke test through gateway
+$registerBody = @{ email="test2@rahma.ma"; phoneNumber="+212600000002"; password="Passw0rd!"; fullName="Test Two"; role="VOLUNTEER" } | ConvertTo-Json
+Invoke-RestMethod -Uri http://localhost:8080/api/v1/auth/register -Method POST -ContentType "application/json" -Body $registerBody
+
+# Backend build
 cd rahma-backend; mvn -q clean install                       # silent = SUCCESS
+
+# Mobile
 cd ..\rahma-mobile; npx expo start --clear                   # QR → Expo Go → "Hello Rahma"
 ```
 
@@ -210,7 +301,7 @@ cd ..\rahma-mobile; npx expo start --clear                   # QR → Expo Go �
 **Symptom:** `illegal character: '\ufeff'` on every file.
 **Cause:** Windows PowerShell 5.1 `Set-Content -Encoding UTF8` writes a BOM; javac rejects it.
 **Fix:** always write with `[System.IO.File]::WriteAllText(…, UTF8Encoding($false))`.
-**Bulk strip existing files:**
+**Bulk strip:**
 
 ```powershell
 Get-ChildItem -Recurse -Filter *.java <dir> | ForEach-Object {
@@ -223,19 +314,19 @@ Get-ChildItem -Recurse -Filter *.java <dir> | ForEach-Object {
 ### Bug 2 — `DomainEvent` / `EventTypes` missing
 
 **Symptom:** `cannot find symbol: class DomainEvent` in all 18 event files.
-**Cause:** the two base files were never created (session state lost).
-**Fix:** recreate both BOM-free in `common-lib/src/main/java/com/rahma/common/events/`. Then `mvn clean install` passes.
+**Cause:** base files never created (session state lost).
+**Fix:** recreate both BOM-free in `common-lib/.../events/`. Then `mvn clean install` passes.
 
 ### Bug 3 — `no main manifest attribute, in app.jar` (container restart loop)
 
-**Symptom:** `Restarting (1)` forever, log = `no main manifest attribute, in app.jar`.
-**Root cause:** the `spring-boot-maven-plugin` was declared but **`repackage` never ran** — because our parent uses Spring Boot **BOM imports**, not `spring-boot-starter-parent`. So `mvn package` produced only the **thin jar** (~3 KB) under the versioned name; the fat jar was never created.
+**Symptom:** container restarts forever, log = `no main manifest attribute, in app.jar`.
+**Root cause:** `spring-boot-maven-plugin` declared but **`repackage` never ran**, because parent uses Spring Boot **BOM imports**, not `spring-boot-starter-parent`. `mvn package` produced only the thin jar (~3 KB).
 
 **Fix — in every child POM:**
 
 ```xml
 <build>
-  <finalName>discovery-server</finalName>
+  <finalName>module-name</finalName>
   <plugins>
     <plugin>
       <groupId>org.springframework.boot</groupId>
@@ -248,25 +339,18 @@ Get-ChildItem -Recurse -Filter *.java <dir> | ForEach-Object {
 </build>
 ```
 
-**Dockerfile** copies the deterministic filename:
+**Dockerfile** copies the exact filename: `COPY --from=build .../target/module-name.jar app.jar`
+**Verify:** jar must be ~50–75 MB fat jar (not 3 KB). Manifest must have `Main-Class: org.springframework.boot.loader.launch.JarLauncher`.
+**Never use wildcard** `*.jar` in COPY — matches `.jar.original` too.
 
-```dockerfile
-COPY --from=build /workspace/discovery-server/target/discovery-server.jar app.jar
-```
+### Bug 4 — Nested `Item`/`Pickup`/`Dropoff` duplicated per-event
 
-**Verify:** `discovery-server.jar` must be **~55 MB** (not 3 KB). Manifest must contain `Main-Class: org.springframework.boot.loader.launch.JarLauncher`.
-**Never use a wildcard** `*.jar` in `COPY` — it also matches `.jar.original` and Windows picks non-deterministically.
-
-**If the container still shows 3 KB after rebuild:** `docker rmi` the image, `docker builder prune -f`, `docker compose build --no-cache`.
-
-### Bug 4 — Nested `Item`/`Pickup`/`Dropoff` are duplicated per-event
-
-`DonationPublishedEvent.Item` and `MatchApprovedEvent.Item` are **distinct classes**. Compiles fine; consumers must import per-event. If painful at brick 5+, refactor to `events/shared/` (5 files: `Item`, `RequestedItem`, `Pickup`, `Dropoff`, `Location`). **Not urgent now.**
+`DonationPublishedEvent.Item` and `MatchApprovedEvent.Item` are **distinct classes**. Compiles fine; consumers import per-event. If painful at brick 5+, refactor to `events/shared/`. **Not urgent now.**
 
 ### Bug 5 — Node 20 vs Expo SDK 58
 
-**Symptom:** `npm warn EBADENGINE` on every install; Expo tooling risks failing.
-**Fix:** nvm-windows → Admin PowerShell → `nvm use 22.17.0` → close & reopen terminal → `node -v` shows `v22.17.0`.
+**Symptom:** `npm warn EBADENGINE` on every install.
+**Fix:** nvm-windows → Admin PowerShell → `nvm use 22.17.0` → close & reopen terminal.
 
 ### Bug 6 — Windows Firewall blocks phone → Metro
 
@@ -278,177 +362,206 @@ $p = @{DisplayName='Expo Metro 8081';Direction='Inbound';Protocol='TCP';LocalPor
 New-NetFirewallRule @p
 ```
 
-**Gotcha:** PowerShell strips quotes around multi-word values → use the splat form above, or single quotes.
-
 ### Bug 7 — `winget install OpenJS.NodeJS` → exit code 1603
 
 **Cause:** existing Node (managed by nvm-windows) blocks the standalone MSI.
-**Fix:** don't install standalone Node. Use `nvm use 22.17.0`. If you must, uninstall the standalone first (`winget uninstall OpenJS.NodeJS`).
+**Fix:** don't install standalone Node. Use `nvm use 22.17.0`.
 
 ### Bug 8 — YAML pasted into PowerShell → parser errors
 
-**Symptom:** `Missing expression after unary operator '-'`.
-**Fix:** never paste YAML/XML/JSON into PowerShell. Edit in VS Code/Notepad. PowerShell is only for commands.
+**Fix:** never paste YAML/XML/JSON into PowerShell. Edit in VS Code.
 
 ### Bug 9 — `babel-preset-expo` missing when running `npx expo start`
 
-**Symptom:** `Cannot find module 'babel-preset-expo'`.
-**Fix:** `npm install -D babel-preset-expo`, simplify `babel.config.js` to:
+**Fix:** `npm install -D babel-preset-expo`, then `npx expo start --clear`.
 
-```js
-module.exports = function (api) {
-  api.cache(true);
-  return {
-    presets: ["babel-preset-expo"],
-    plugins: ["react-native-reanimated/plugin"],
-  };
-};
+### Bug 10 — `UserService.getMe` calls `getById` but types clash
+
+**Symptom:** `incompatible types: UserResponse cannot be converted to User`.
+**Cause:** `getMe` did `enrich(getById(userId))` but `getById` already returned `UserResponse`.
+**Fix:** `getMe` fetches entity directly:
+
+```java
+User user = userRepository.findById(userId).orElseThrow(...);
+return enrich(user);
 ```
 
-Then `npx expo start --clear`.
+### Bug 11 — `@CurrentUser` annotation error in controllers
+
+**Symptom:** `incompatible types: CurrentUser cannot be converted to Annotation`.
+**Cause:** `CurrentUser` is a **record**, not an `@interface`. Using `@CurrentUser CurrentUser x` fails because javac reads `@CurrentUser` as an annotation.
+**Fix:** strip `@CurrentUser` — the resolver matches by **type**, not annotation:
+
+```java
+// ✅ correct
+public ResponseEntity<UserResponse> me(CurrentUser currentUser) { ... }
+```
+
+Bulk strip:
+
+```powershell
+Get-ChildItem "<user-service>/controller" -Filter *.java | ForEach-Object {
+  $c = Get-Content $_.FullName -Raw
+  [System.IO.File]::WriteAllText($_.FullName, ($c -replace '@CurrentUser\s+',''), (New-Object System.Text.UTF8Encoding($false)))
+}
+```
+
+### Bug 12 — Docker rebuild takes 11 minutes every time
+
+**Symptom:** `docker compose build user-service` runs Maven inside container, downloads 400 MB every rebuild.
+**Cause:** multi-stage Dockerfile re-runs `mvn package` on every code change; `.m2` cache is inside layer 8.
+**Fix (already applied to user-service):** **host-built jar pattern**
+
+```dockerfile
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY user-service/target/user-service.jar app.jar
+EXPOSE 8081
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=10 \
+  CMD wget -qO- http://127.0.0.1:8081/actuator/health || exit 1
+ENTRYPOINT ["java", "-jar", "app.jar"]
+```
+
+Workflow:
+
+```powershell
+cd rahma-backend; mvn -q clean install -pl user-service -am -DskipTests   # ~6 s
+cd ..; docker compose build user-service                                  # ~15 s
+docker compose up -d --force-recreate user-service                        # ~5 s
+```
+
+**Total: ~25 s per iteration** (was 11 min).
+**Discovery-server and api-gateway** still use the old pattern — migrate at Brick 5.
 
 ---
 
 ## 8 · Port map (host)
 
-| Port         | Service                                                                                                   |
-| ------------ | --------------------------------------------------------------------------------------------------------- |
-| **5433**     | Postgres (Docker) — _5432 is reserved for your local Postgres_                                            |
-| 5672 / 15672 | RabbitMQ / management UI                                                                                  |
-| 9000 / 9001  | RustFS S3 API / console                                                                                   |
-| **8761**     | Discovery (Eureka) ✅                                                                                     |
-| 8080         | API Gateway _(Brick 2)_                                                                                   |
-| 8081–8088    | user / donation / inventory / beneficiary / matching / delivery / tracking / notification _(Bricks 3–15)_ |
-| 8090         | AI service _(Brick 16)_                                                                                   |
-| 8081 (Metro) | Expo dev server (LAN IP `192.168.1.7:8081`)                                                               |
+| Port         | Service                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| **5433**     | Postgres (Docker) — _5432 is local Postgres_                                                       |
+| 5672 / 15672 | RabbitMQ / management UI                                                                           |
+| 9000 / 9001  | RustFS S3 API / console                                                                            |
+| 8761         | Discovery (Eureka) ✅                                                                              |
+| **8080**     | API Gateway ✅                                                                                     |
+| **8081**     | user-service ✅                                                                                    |
+| 8082–8088    | donation / inventory / beneficiary / matching / delivery / tracking / notification _(Bricks 5–15)_ |
+| 8090         | AI service _(Brick 16)_                                                                            |
+| 8081 (Metro) | Expo dev server (LAN IP `192.168.1.7:8081`)                                                        |
 
-**LAN IP:** `192.168.1.7` — phone (Expo Go) must be on the same Wi-Fi.
-
----
-
-## 9 · Known version discrepancy ⚠️
-
-Discovery-server jar manifest reported `Spring-Boot-Version: 4.2.0`, but the parent POM declares `3.3.5`. Likely copy-paste glitch, but could be transitive override. **Before Brick 3**, run:
-
-```powershell
-cd rahma-backend
-mvn -pl discovery-server dependency:tree -Dincludes=org.springframework.boot
-```
-
-If Spring Boot 4.x is genuinely active, pin it explicitly in parent `<properties>` (it already says `3.3.5`) and check no Spring Cloud starter overrides. Spring Boot 4 introduces breaking changes (Spring Security 7, etc.) that would surface in Brick 3. **Don't move past Brick 2 until this is confirmed 3.3.5.**
+**LAN IP:** `192.168.1.7` — phone must be on same Wi-Fi.
 
 ---
 
-## 10 · Working conventions (rules for every brick)
+## 9 · Working conventions (rules for every brick)
 
 1. **One brick, one commit.** Message: `brick-N: short description`. Push immediately.
 2. **Never paste YAML/XML/JSON into PowerShell.** Edit files in VS Code.
 3. **All file writes BOM-free:** `[System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))`.
 4. **Dockerfile `COPY` uses exact filename**, never wildcard.
 5. **Every child POM:** `<finalName>` + explicit `<goal>repackage</goal>`.
-6. **Before declaring a brick done:** `docker compose ps` shows healthy + `docker compose logs --tail 20` shows `Started …Application in X seconds` + DoD checks pass.
-7. **`.env` never committed.** Always `.env.example`.
-8. **BOM check before committing new `.java` files:** run the bulk-strip command on them.
-9. **Node version:** `node -v` = `v22.17.0` before touching the mobile app.
-10. **Test on the real Android phone** (Expo Go, same Wi-Fi) at the end of every mobile brick.
-11. **Update this file at the end of every brick** (`PROJECT_STATE.md`) — it's the crash-proof handoff.
+6. **`user-service` and all future services: host-built jar pattern** (see Bug 12).
+7. **`start_period: 15s`** in docker-compose healthcheck (real boot time ~10 s).
+8. **Before declaring a brick done:** `docker compose ps` shows healthy + `logs --tail 20` shows `Started ...Application` + DoD checks pass.
+9. **`.env` never committed.** Always `.env.example`.
+10. **BOM check before committing new `.java` files:** run bulk-strip on them.
+11. **Node version:** `node -v` = `v22.17.0` before touching the mobile app.
+12. **Compile after every file block** (`mvn -q clean install -pl <module> -am -DskipTests`) — catch errors early, not after 5 files.
+13. **Test on real Android phone** (Expo Go, same Wi-Fi) at the end of every mobile brick.
+14. **Update `PROJECT_STATE.md` at end of every brick** — it's the crash-proof handoff.
 
 ---
 
-## 11 · Roadmap (from `rahma-delivery-full-architecture-v1.md` §14)
+## 10 · Roadmap (from `rahma-delivery-full-architecture-v1.md` §14)
 
-**We are at: Phase 1, brick 1 done, brick 2 next.**
+**We are at: Phase 1, bricks 0.1–3 done, Brick 4 next.**
 
-| Phase | Brick    | Deliverable                                                                                                                                   | Milestone              |
-| ----- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| **1** | **2** ⏭️ | `api-gateway` — Spring Cloud Gateway, JWT filter, `X-User-Id`/`X-User-Role`/`X-Org-Id` injection, rate limit `/auth/*`, routes                |                        |
-| **1** | 3        | **`user-service`** (~25 files): auth (register/login/refresh/OTP), users, orgs, volunteer & donor profiles, PostGIS nearby-volunteers         |                        |
-| **1** | 4        | Mobile auth shell — `RootNavigator`, `AuthStack`, 4 empty role tab navigators, Login/Register, `expo-secure-store`, axios refresh interceptor | **M0 Skeleton**        |
-| **2** | 5        | `inventory-service` — warehouses, products, stock, movements, reserve/release/commit, baskets, expiry                                         |                        |
-| **2** | 6        | `donation-service` — donations + items, publish/cancel/expire, campaigns, Iftar distribution points                                           |                        |
-| **2** | 7        | Mobile donor flows + admin inventory screens                                                                                                  |                        |
-| **3** | 8        | `beneficiary-service` — household, docs → RustFS, verification, vulnerability score, aid requests, delivery OTP                               |                        |
-| **3** | 9        | Mobile beneficiary flows + admin verification queue                                                                                           |                        |
-| **4** | 10       | `matching-service` — Feign collectors, scoring engine, greedy assignment, proposals, approve/reject                                           |                        |
-| **4** | 11       | Mobile admin match approval                                                                                                                   |                        |
-| **4** | 12       | `delivery-service` — offers to nearby volunteers, atomic accept, lifecycle, routes                                                            |                        |
-| **4** | 13       | `tracking-service` — tracking events, WebSocket live location, proof (photo + OTP), transparency hash chain                                   |                        |
-| **4** | 14       | Mobile volunteer + tracking flows                                                                                                             | **M2 Core loop (MVP)** |
-| **4** | 15       | `notification-service` — templates fr/ar/en, Expo push, consume all events                                                                    |                        |
-| **5** | 16       | `ai-prediction-service` (Python FastAPI) — demand, shortage, OR-Tools routes, impact report                                                   |                        |
-| **5** | 17       | Integrate AI in Java (Resilience4j circuit breakers)                                                                                          |                        |
-| **5** | 18       | Mobile admin dashboards (KPIs, forecast, shortage, impact)                                                                                    |                        |
-| **5** | 19       | Gaza simulation mode + badge everywhere                                                                                                       | **M3 Feature set**     |
-| **6** | 20–25    | Hardening: tests, security, privacy (Morocco 09-08 / CNDP), resilience, observability, UX polish                                              | **M4 Prod-ready**      |
-| **7** | 26–32    | CI/CD, prod infra, backups, staging→prod, store release, pilot, launch                                                                        | **M5 Live**            |
+| Phase | Brick    | Deliverable                                                                                                                                                             | Milestone              |
+| ----- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| **1** | **4** ⏭️ | Mobile auth shell — `RootNavigator`, `AuthStack`, 4 role tab navigators, Login/Register wired to `POST /auth/*`, `expo-secure-store` session, axios refresh interceptor | **M0 Skeleton**        |
+| **2** | 5        | `inventory-service` — warehouses, products, stock, movements, reserve/release/commit, baskets, expiry                                                                   |                        |
+| **2** | 6        | `donation-service` — donations + items, publish/cancel/expire, campaigns, Iftar distribution points                                                                     |                        |
+| **2** | 7        | Mobile donor flows + admin inventory screens                                                                                                                            |                        |
+| **3** | 8        | `beneficiary-service` — household, docs → RustFS, verification, vulnerability score, aid requests, delivery OTP                                                         |                        |
+| **3** | 9        | Mobile beneficiary flows + admin verification queue                                                                                                                     |                        |
+| **4** | 10       | `matching-service` — Feign collectors, scoring engine, greedy assignment, proposals, approve/reject                                                                     |                        |
+| **4** | 11       | Mobile admin match approval                                                                                                                                             |                        |
+| **4** | 12       | `delivery-service` — offers to nearby volunteers, atomic accept, lifecycle, routes                                                                                      |                        |
+| **4** | 13       | `tracking-service` — tracking events, WebSocket live location, proof (photo + OTP), transparency hash chain                                                             |                        |
+| **4** | 14       | Mobile volunteer + tracking flows                                                                                                                                       | **M2 Core loop (MVP)** |
+| **4** | 15       | `notification-service` — templates fr/ar/en, Expo push, consume all events                                                                                              |                        |
+| **5** | 16       | `ai-prediction-service` (Python FastAPI) — demand, shortage, OR-Tools routes, impact report                                                                             |                        |
+| **5** | 17       | Integrate AI in Java (Resilience4j circuit breakers)                                                                                                                    |                        |
+| **5** | 18       | Mobile admin dashboards (KPIs, forecast, shortage, impact)                                                                                                              |                        |
+| **5** | 19       | Gaza simulation mode + badge everywhere                                                                                                                                 | **M3 Feature set**     |
+| **6** | 20–25    | Hardening: tests, security, privacy (Morocco 09-08 / CNDP), resilience, observability, UX polish                                                                        | **M4 Prod-ready**      |
+| **7** | 26–32    | CI/CD, prod infra, backups, staging→prod, store release, pilot, launch                                                                                                  | **M5 Live**            |
 
 **Course cut line:** bricks 0–14 = milestone **M2** (full donation → match → delivery → proof loop). Add 15/16/18 for notifications + AI + dashboard. Bricks 22–25 can be documented as future work.
 
 ---
 
-## 12 · Immediate next step — Brick 2: API Gateway
+## 11 · Immediate next step — Brick 4: mobile auth shell
 
-**Goal:** single entry point for the mobile app. Every HTTP request from the phone goes through `:8080`. The gateway forwards to registered services via Eureka, validates JWT, injects identity headers, rate-limits `/auth/**`, and provides CORS for Expo.
+**Goal:** wire the Expo app to the live backend. After Brick 4, the phone can register, log in, store the JWT, and land on the correct role navigator.
 
-**DoD:**
+**DoD (M0 Skeleton complete):**
 
-- Gateway container `(healthy)` on `:8080`
-- `API-GATEWAY` appears in Eureka instances table at http://localhost:8761
-- `http://localhost:8080/actuator/health` → `UP`
-- Any `/api/v1/**` without `Authorization: Bearer` → `401` with `ApiError` body
+- [ ] App opens to Welcome screen (themed)
+- [ ] Tap Login → Login screen
+- [ ] Enter `+212600000001` / `Passw0rd!` → tap Login
+- [ ] App receives tokens + user, stores in `expo-secure-store`
+- [ ] Navigates to `BeneficiaryTabs` (user is BENEFICIARY)
+- [ ] Kill app, reopen → **still logged in** (token persisted)
+- [ ] Logout → back to Welcome
+- [ ] Invalid password → inline error
 
-**Files to create (~6):**
+**Files to create (~15):**
 
-- `rahma-backend/api-gateway/pom.xml` — Gateway + Eureka client + jjwt + Resilience4j
-- `rahma-backend/api-gateway/src/main/java/com/rahma/gateway/GatewayApplication.java` — `@EnableDiscoveryClient`
-- `rahma-backend/api-gateway/src/main/java/com/rahma/gateway/security/JwtAuthFilter.java` — validates token, injects `X-User-Id` / `X-User-Role` / `X-Org-Id`
-- `rahma-backend/api-gateway/src/main/resources/application.yml` — routes, CORS, rate limit, JWT secret from env
-- `rahma-backend/api-gateway/Dockerfile` — multi-stage, **exact filename** COPY (Bug 3 pattern)
-- Edit `rahma-backend/pom.xml` (add module) + `docker-compose.yml` (add service)
+- `navigation/RootNavigator.tsx` — reads session status, mounts AuthStack or role Tabs
+- `navigation/AuthStack.tsx` — Welcome → Login → Register → RoleSelect
+- `navigation/{BeneficiaryTabs,VolunteerTabs,DonorTabs,AdminTabs}.tsx` — 4 empty tab navigators
+- `navigation/types.ts` — typed route params
+- `store/session.store.ts` — Zustand: `{ user, accessToken, refreshToken, status: 'loading'|'anonymous'|'authenticated', login(), logout(), hydrate() }`
+- `services/api.ts` — axios instance, baseURL = `EXPO_PUBLIC_API_URL`, interceptors (attach JWT, refresh on 401)
+- `services/auth-api.ts` — `register`, `login`, `refresh`, `logout`
+- `features/auth/LoginForm.tsx`, `RegisterForm.tsx`, `RoleSelector.tsx`
+- `screens/auth/WelcomeScreen.tsx`, `LoginScreen.tsx`, `RegisterScreen.tsx`
+- `hooks/useAuth.ts`
+- `App.tsx` — updated to use `RootNavigator` + hydrate session on mount
 
-**Prereqs to check first:**
+**Prerequisites:**
 
-- `JWT_SECRET` in `.env` (any ≥32-char string for dev, e.g. `rahma_dev_jwt_secret_min32chars_change_me`)
-- Port 8080 free: `netstat -ano | findstr ":8080"`
-- `node -v` still returns `v22.17.0` (so Expo can integrate later)
-- §9 version discrepancy resolved (confirm `spring-boot.version` really is 3.3.5)
+- `npm install zustand axios expo-secure-store @react-navigation/native @react-navigation/native-stack @react-navigation/bottom-tabs react-hook-form zod @hookform/resolvers`
+- Phone on same Wi-Fi, Expo Go installed
+- Backend running (`docker compose ps` all healthy)
 
-**Test after build:**
-
-```powershell
-# 1. Health
-Invoke-RestMethod http://localhost:8080/actuator/health
-# 2. Eureka instances (should list API-GATEWAY)
-(Invoke-RestMethod http://localhost:8761/eureka/apps -Headers @{Accept='application/json'}).applications.application
-# 3. No JWT → 401
-curl.exe -i http://localhost:8080/api/v1/users/me
-# 4. Hand-crafted valid JWT → 200 (I'll give the exact script when we get there)
-```
+**Estimated time:** 30–45 min, 2 rounds.
 
 ---
 
-## 13 · Key URLs
+## 12 · Key URLs
 
 | Purpose             | URL / credentials                                                 |
 | ------------------- | ----------------------------------------------------------------- |
 | GitHub repo         | https://github.com/shawskyamine/rahma-delivery                    |
 | Eureka dashboard    | http://localhost:8761                                             |
-| Eureka health       | http://localhost:8761/actuator/health                             |
+| Gateway health      | http://localhost:8080/actuator/health                             |
+| user-service health | http://localhost:8081/actuator/health                             |
 | RabbitMQ UI         | http://localhost:15672 — `rahma` / `rahma_dev_password_change_me` |
 | RustFS console      | http://localhost:9001 — `rahma` / `rahma_dev_password_change_me`  |
-| Gateway _(Brick 2)_ | http://localhost:8080                                             |
 | Expo Metro (phone)  | http://192.168.1.7:8081                                           |
 
 ---
 
-## 14 · How to resume with an AI assistant
+## 13 · How to resume with an AI assistant
 
 If a fresh session starts, paste this file's path and say:
 
-> "Read `C:\Users\acer\Downloads\rahma\PROJECT_STATE.md` completely. We're at the end of Brick 1 (discovery-server healthy). Continue with Brick 2 — API Gateway. Follow the conventions in §10, the DoD and file list in §12, and check the quirks in §2."
+> "Read `C:\Users\acer\Downloads\rahma\PROJECT_STATE.md` completely. We're at the end of Brick 3 (user-service register/login/me works through gateway). Continue with Brick 4 — mobile auth shell. Follow the conventions in §9, the DoD and file list in §11, and check the quirks in §2."
 
 The assistant has everything it needs in this file. No context loss.
 
 ---
 
-_End of PROJECT_STATE.md — this single file is the complete handoff. Keep it updated after every brick._
+_End of PROJECT_STATE.md — this single file is the complete handoff. Update it after every brick._

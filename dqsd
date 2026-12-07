@@ -1,0 +1,7 @@
+[33m9c8ea9b[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m)[m brick-2: api-gateway (Spring Cloud Gateway, JWT filter, header injection, routes, CORS; multi-module Dockerfiles synced)
+[33m6b9061a[m docs: PROJECT_STATE.md — single-file full handoff (phases 0–1)
+[33me34ccb3[m brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repackage, finalName=discovery-server)
+[33m6d0c304[m brick-0.4: Expo mobile shell (palette, i18n fr/ar/en, RTL, Hello Rahma, code-workspace)
+[33m189d40c[m brick-0.3: parent pom (Java 17) + common-lib (enums, DTOs, event catalog, security)
+[33m88c73fb[m brick-0.2: docker-compose with PostGIS, RabbitMQ, RustFS (host 5433)
+[33m7b80dff[m brick-0.1: repo skeleton (.gitignore, .editorconfig, .env.example, README)
