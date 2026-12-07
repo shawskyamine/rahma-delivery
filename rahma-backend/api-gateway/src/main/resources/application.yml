@@ -1,0 +1,97 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: false   # we use explicit routes below
+          lower-case-service-id: true
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+      routes:
+        # user-service
+        - id: user-service
+          uri: lb://user-service
+          predicates:
+            - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/organizations/**,/api/v1/volunteers/**,/api/v1/donors/**
+        # donation-service
+        - id: donation-service
+          uri: lb://donation-service
+          predicates:
+            - Path=/api/v1/donations/**,/api/v1/campaigns/**,/api/v1/distribution-points/**
+        # inventory-service
+        - id: inventory-service
+          uri: lb://inventory-service
+          predicates:
+            - Path=/api/v1/warehouses/**,/api/v1/products/**,/api/v1/stock/**,/api/v1/basket-templates/**
+        # beneficiary-service
+        - id: beneficiary-service
+          uri: lb://beneficiary-service
+          predicates:
+            - Path=/api/v1/beneficiaries/**,/api/v1/aid-requests/**
+        # matching-service
+        - id: matching-service
+          uri: lb://matching-service
+          predicates:
+            - Path=/api/v1/matches/**,/api/v1/matching/**
+        # delivery-service
+        - id: delivery-service
+          uri: lb://delivery-service
+          predicates:
+            - Path=/api/v1/deliveries/**,/api/v1/routes/**
+        # tracking-service
+        - id: tracking-service
+          uri: lb://tracking-service
+          predicates:
+            - Path=/api/v1/tracking/**,/api/v1/proofs/**,/api/v1/impact/**,/ws/tracking/**
+        # notification-service
+        - id: notification-service
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/v1/notifications/**,/api/v1/devices/**
+        # ai-prediction-service
+        - id: ai-prediction-service
+          uri: lb://ai-prediction-service
+          predicates:
+            - Path=/api/v1/ai/**
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://discovery-server:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+    lease-renewal-interval-in-seconds: 10
+    lease-expiration-duration-in-seconds: 30
+
+rahma:
+  jwt:
+    secret: ${JWT_SECRET}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    com.rahma.gateway: DEBUG

@@ -63,6 +63,29 @@ services:
     networks:
       - rahma-net
 
+  api-gateway:
+    build:
+      context: ./rahma-backend
+      dockerfile: api-gateway/Dockerfile
+    container_name: rahma-gateway
+    restart: unless-stopped
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET}
+      SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - rahma-net
   rustfs:
     image: rustfs/rustfs:latest
     container_name: rahma-rustfs

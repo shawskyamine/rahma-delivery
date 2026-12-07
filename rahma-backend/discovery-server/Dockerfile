@@ -5,6 +5,7 @@ WORKDIR /workspace
 COPY pom.xml ./
 COPY common-lib ./common-lib
 COPY discovery-server ./discovery-server
+COPY api-gateway ./api-gateway
 
 RUN apk add --no-cache maven && \
   mvn -q -B -N install && \
