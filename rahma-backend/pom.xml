@@ -19,6 +19,7 @@
 
     <module>user-service</module>
 
+    <module>inventory-service</module>
     </modules>
 
   <properties>
