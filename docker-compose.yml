@@ -95,6 +95,37 @@ services:
       start_period: 40s
     networks:
       - rahma-net
+  
+
+  inventory-service:
+    build:
+      context: ./rahma-backend
+      dockerfile: inventory-service/Dockerfile
+    container_name: rahma-inventory
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB_INVENTORY: rahma_inventory
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - rahma-net
   api-gateway:
     build:
       context: ./rahma-backend
