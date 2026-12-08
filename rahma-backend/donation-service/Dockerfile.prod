@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1.7
+# PRODUCTION Dockerfile — multi-stage, self-contained.
+
+FROM eclipse-temurin:17-jdk-alpine AS build
+WORKDIR /workspace
+
+COPY pom.xml ./
+COPY common-lib ./common-lib
+COPY discovery-server ./discovery-server
+COPY api-gateway ./api-gateway
+COPY user-service ./user-service
+COPY inventory-service ./inventory-service
+COPY donation-service ./donation-service
+
+RUN --mount=type=cache,target=/root/.m2 \
+    apk add --no-cache maven && \
+    mvn -q -B -N install && \
+    mvn -q -B -pl common-lib install && \
+    mvn -q -B -pl donation-service package -DskipTests
+
+FROM eclipse-temurin:17-jre-alpine
+WORKDIR /app
+COPY --from=build /workspace/donation-service/target/donation-service.jar app.jar
+
+EXPOSE 8082
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=10 \
+  CMD wget -qO- http://127.0.0.1:8082/actuator/health || exit 1
+
+ENTRYPOINT ["java", "-jar", "app.jar"]

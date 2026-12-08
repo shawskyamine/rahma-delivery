@@ -20,6 +20,8 @@
     <module>user-service</module>
 
     <module>inventory-service</module>
+    
+    <module>donation-service</module>
     </modules>
 
   <properties>
