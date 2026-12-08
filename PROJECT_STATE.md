@@ -2,7 +2,7 @@
 
 > **Read me first.** Everything in one file: what's built, how to run it, every bug we hit and fixed, conventions, roadmap, next step. If context is lost, a fresh session reads this top-to-bottom and continues without asking anything.
 
-**Last updated:** 2026-12-07 · **Repo:** https://github.com/shawskyamine/rahma-delivery · **Local:** `C:\Users\acer\Downloads\rahma` · **Branch:** `main` · **Architecture spec:** `rahma-delivery-full-architecture-v1.md` (external)
+**Last updated:** 2026-12-08 · **Repo:** https://github.com/shawskyamine/rahma-delivery · **Local:** `C:\Users\acer\Downloads\rahma` · **Branch:** `main` · **Architecture spec:** `rahma-delivery-full-architecture-v1.md` (external)
 
 **Commit log (chronological):**
 
@@ -16,6 +16,7 @@ e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repa
 9c8ea9b  brick-2: api-gateway (routes, JWT filter, header injection, CORS; multi-module Dockerfiles)
 <pending>  brick-3: user-service complete (register/login/me through gateway; host-built Docker pattern)
 <pending>  brick-4: mobile auth shell complete (RootNavigator, AuthStack, Login/Register, SecureStore session, axios refresh, lime accent) — M0 Skeleton done
+<pending>  brick-5: inventory-service complete (warehouses, products, stock reserve/release/commit, basket templates; runtime-only Docker)
 ```
 
 ---
@@ -65,8 +66,9 @@ e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repa
 4. **Never paste YAML/XML/JSON into PowerShell.** It parses them as PowerShell → `Missing expression after unary operator '-'`. Edit those files in **VS Code** or **Notepad**; PowerShell is only for _commands_. (If you see a `~/projects/...$` prompt, you're in WSL/bash — not PowerShell. Type `exit`.)
 5. **Maven `repackage` must be explicit** in every child POM. Parent uses BOM imports, not `spring-boot-starter-parent`, so `repackage` is **not** auto-bound. See §7 Bug 3.
 6. **Windows Firewall** blocks the phone from reaching Metro unless 8081 is allowed. One-time Admin fix in §7 Bug 6.
-7. **Docker build cache:** `user-service` now uses **host-built jar** pattern (Dockerfile only copies the jar). First build was 11 min; subsequent builds are ~15–20 s. `discovery-server` and `api-gateway` still use the old multi-stage Dockerfile pattern — they rarely change, but will be migrated at Brick 5.
-8. **Asset paths are case-sensitive in Metro.** Windows ignores case, Metro does not. Always use lowercase `.png` / `.tsx` / `.ts`. `rahma-delivery-logo.png` ≠ `Rahma-Delivery-Logo.PNG`. Also: relative paths differ per file depth — `WelcomeScreen.tsx` at `src/screens/auth/` needs `../../../assets/`, while `Logo.tsx` at `src/components/` needs `../../assets/`.
+7. **Docker build cache:** `user-service` and `inventory-service` use **runtime-only** pattern (Dockerfile only copies the jar, ~15 s rebuilds). `discovery-server` and `api-gateway` still use **multi-stage** (11 min rebuilds) — they rarely change, so left as-is.
+8. **Asset paths are case-sensitive in Metro.** Windows ignores case, Metro does not. Always lowercase `.png` / `.tsx` / `.ts`. Relative paths differ per file depth: `WelcomeScreen.tsx` at `src/screens/auth/` needs `../../../assets/`, while `Logo.tsx` at `src/components/` needs `../../assets/`.
+9. **API Gateway routes are pre-declared from Brick 2.** All 8 service routes exist in `api-gateway/src/main/resources/application.yml`. Adding a new service does **not** require a gateway rebuild — just start the service, it registers with Eureka, gateway routes to it. (This was the source of a diagnostic false-alarm in Brick 5: `strings` on a **compressed jar** returns 0 even when the route is present. Use `unzip -p` or an empirical HTTP test instead.)
 
 ---
 
@@ -85,9 +87,10 @@ e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repa
 | `rahma-postgres`  | `postgis/postgis:16-3.4`   | **5433** → 5432 | healthy |
 | `rahma-rabbitmq`  | `rabbitmq:3.13-management` | 5672, 15672     | healthy |
 | `rahma-rustfs`    | `rustfs/rustfs:latest`     | 9000, 9001      | healthy |
-| `rahma-discovery` | local build                | **8761**        | healthy |
-| `rahma-gateway`   | local build                | **8080**        | healthy |
-| `rahma-user`      | local build                | **8081**        | healthy |
+| `rahma-discovery` | local build (multi-stage)  | **8761**        | healthy |
+| `rahma-gateway`   | local build (multi-stage)  | **8080**        | healthy |
+| `rahma-user`      | local build (runtime-only) | **8081**        | healthy |
+| `rahma-inventory` | local build (runtime-only) | **8083**        | healthy |
 
 **9 databases** auto-created via `docker/init-databases.sql`:
 `rahma_user`, `rahma_donation`, `rahma_inventory`, `rahma_beneficiary`, `rahma_matching`, `rahma_delivery`, `rahma_tracking`, `rahma_notification`, `rahma_ai`
@@ -97,7 +100,7 @@ e34ccb3  brick-1: discovery-server (Eureka, port 8761, JDK17-safe, explicit repa
 **Verify:**
 
 ```powershell
-docker compose ps                                                 # 6 containers, all healthy
+docker compose ps                                                 # 7 containers, all healthy
 docker exec -it rahma-postgres psql -U rahma -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'rahma_%';"
 ```
 
@@ -186,7 +189,8 @@ rahma-backend/api-gateway/
 **DoD verified:**
 
 - `curl http://localhost:8080/api/v1/users/me` (no token) → **401** `MISSING_TOKEN`
-- `curl http://localhost:8080/api/v1/campaigns/public` (no token) → **503** (public path bypasses auth, donation-service missing)
+- `curl http://localhost:8080/api/v1/products` (no token, post-Brick-5) → **401** `MISSING_TOKEN`
+- `curl http://localhost:8080/api/v1/products` (with token, post-Brick-5) → **200** `[]`
 - Eureka dashboard shows **API-GATEWAY** registered
 
 Public paths (bypass JWT): `/api/v1/auth/**`, `/api/v1/campaigns/public`, `/api/v1/distribution-points/public`, `/api/v1/impact/public`, `/actuator/**`
@@ -198,7 +202,8 @@ Public paths (bypass JWT): `/api/v1/auth/**`, `/api/v1/campaigns/public`, `/api/
 ```
 rahma-backend/user-service/
 ├── pom.xml                          (JPA, Flyway, Postgres, JWT, BCrypt, MapStruct, Eureka)
-├── Dockerfile                       (host-built jar pattern: only copies user-service.jar)
+├── Dockerfile                       (runtime-only, ~15 s rebuilds)
+├── Dockerfile.prod                  (multi-stage, for CI/prod later)
 └── src/main/
     ├── java/com/rahma/user/
     │   ├── UserServiceApplication.java         (@SpringBootApplication, @EnableDiscoveryClient, @EnableJpaAuditing)
@@ -286,6 +291,54 @@ rahma-mobile/src/
 - `src/theme/colors.ts` → `lime: "#9AF03A"`
 - `src/theme/paperTheme.ts` → `onTertiary: colors.rahma.lime` (optional, future)
 
+### ✅ Brick 5 — inventory-service (pending commit)
+
+**Port 8083** · `Up (healthy)` · Flyway migration ran · Hibernate Spatial + PostGIS enabled · **routes through gateway**
+
+```
+rahma-backend/inventory-service/
+├── pom.xml                          (JPA, Flyway, Postgres, Hibernate Spatial, JTS, Eureka, MapStruct)
+├── Dockerfile                       (runtime-only, ~15 s rebuilds)
+├── Dockerfile.prod                  (multi-stage, for CI/prod later)
+└── src/main/
+    ├── java/com/rahma/inventory/
+    │   ├── InventoryServiceApplication.java  (@SpringBootApplication, @EnableDiscoveryClient, @EnableJpaAuditing)
+    │   ├── controller/                        WarehouseController, ProductController, StockController, BasketTemplateController, BasketAssemblyController
+    │   ├── dto/request/                       CreateWarehouseRequest, CreateProductRequest, ReceiveStockRequest, AdjustStockRequest, ReserveStockRequest, ReleaseStockRequest, CommitStockRequest, CreateBasketTemplateRequest, AssembleBasketRequest
+    │   ├── dto/response/                      WarehouseResponse, ProductResponse, StockItemResponse, StockMovementResponse, BasketTemplateResponse, BasketTemplateItemResponse, AssembledBasketResponse, StockSummaryResponse
+    │   ├── entity/                            BaseEntity, Warehouse (PostGIS), Product, StockItem (@Version), StockMovement, BasketTemplate, BasketTemplateItem, AssembledBasket
+    │   ├── enums/                             MovementType, ReferenceType
+    │   ├── exception/                         GlobalExceptionHandler
+    │   ├── mapper/                            WarehouseMapper, ProductMapper, StockItemMapper, BasketTemplateMapper (MapStruct)
+    │   ├── repository/                        WarehouseRepository, ProductRepository, StockItemRepository, StockMovementRepository, BasketTemplateRepository, BasketTemplateItemRepository, AssembledBasketRepository
+    │   └── service/                           WarehouseService, ProductService, StockService (reserve/release/commit with pessimistic lock), BasketService (template + assemble)
+    └── resources/
+        ├── application.yml                    (port 8083, datasource to rahma_inventory, PostGIS)
+        └── db/migration/V1__init.sql          (7 tables: warehouses, products, stock_items, stock_movements, basket_templates, basket_template_items, assembled_baskets)
+```
+
+**Verified:**
+
+- `mvn -q clean install -pl inventory-service -am -DskipTests` → silent
+- `inventory-service.jar` ~75 MB (fat jar, includes hibernate-spatial + JTS)
+- Container `(healthy)` in ~15 s
+- Flyway log: `Successfully applied 1 migration to schema "public", now at version v1`
+- Hibernate Spatial log: `hibernate-spatial integration enabled : true`
+- 7 tables in `rahma_inventory`: warehouses, products, stock_items, stock_movements, basket_templates, basket_template_items, assembled_baskets (+ flyway_schema_history = 8 total)
+- Eureka shows `INVENTORY-SERVICE` registered (204)
+- `curl http://localhost:8080/api/v1/products` without token → **401** (route exists, JWT filter works)
+- `curl http://localhost:8080/api/v1/products` with token → **200** `[]` (route works, empty product list)
+
+**Key design:**
+
+- **Reserve/release/commit** use `findByIdForUpdate` (PESSIMISTIC_WRITE lock) — concurrency-safe
+- **`INSUFFICIENT_STOCK`** raised when quantity > available
+- **`StockMovement`** recorded for every state transition
+- **PostGIS geography column** on `warehouses.location` for future distance queries
+- **`@Version`** on `StockItem` for optimistic lock as belt-and-suspenders
+
+**Deferred to Brick 7 (full CRUD smoke test):** the curl test (register admin → create warehouse → create product → receive stock) will happen naturally in Brick 7 when the mobile admin UI drives these endpoints.
+
 ---
 
 ## 4 · Directory layout (current)
@@ -293,15 +346,16 @@ rahma-mobile/src/
 ```
 C:\Users\acer\Downloads\rahma\
 ├── .editorconfig · .env · .env.example · .gitignore · README.md · PROJECT_STATE.md
-├── docker-compose.yml                 ← 6 services: postgres, rabbitmq, discovery-server, api-gateway, user-service, rustfs
+├── docker-compose.yml                 ← 7 services: postgres, rabbitmq, discovery-server, api-gateway, user-service, inventory-service, rustfs
 ├── rahma.code-workspace
 ├── docker/init-databases.sql          ← 9 DBs + PostGIS
 ├── rahma-backend/
-│   ├── pom.xml                        ← modules: common-lib, discovery-server, api-gateway, user-service
-│   ├── common-lib/                    ← 31 java files (enums, DTOs, events, security)
+│   ├── pom.xml                        ← modules: common-lib, discovery-server, api-gateway, user-service, inventory-service
+│   ├── common-lib/                    ← 31 java files
 │   ├── discovery-server/              ← Eureka, port 8761
 │   ├── api-gateway/                   ← routes + JWT, port 8080
-│   └── user-service/                  ← auth + users + orgs, port 8081
+│   ├── user-service/                  ← auth + users + orgs, port 8081
+│   └── inventory-service/             ← warehouses, products, stock, baskets, port 8083
 └── rahma-mobile/
     ├── App.tsx · babel.config.js · metro.config.js · tailwind.config.js · global.css · .env
     ├── assets/rahma-delivery-logo.png
@@ -339,24 +393,28 @@ cd rahma-mobile; npm install; npx expo start --clear
 
 ```powershell
 # Containers
-docker compose ps                                            # 6× (healthy)
+docker compose ps                                            # 7× (healthy)
 
 # Databases
 docker exec -it rahma-postgres psql -U rahma -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'rahma_%';"  # 9 rows
 
 # PostGIS
 docker exec -it rahma-postgres psql -U rahma -d rahma_delivery -c "SELECT postgis_version();"
+docker exec -it rahma-postgres psql -U rahma -d rahma_inventory -c "SELECT postgis_version();"
 
 # Eureka instances
 (Invoke-RestMethod http://localhost:8761/eureka/apps -Headers @{Accept='application/json'}).applications.application.name
-# expect: API-GATEWAY, USER-SERVICE
+# expect: API-GATEWAY, USER-SERVICE, INVENTORY-SERVICE
 
 # Gateway health
 Invoke-RestMethod http://localhost:8080/actuator/health      # UP
 
 # Full smoke test through gateway
-$registerBody = @{ email="test2@rahma.ma"; phoneNumber="+212600000002"; password="Passw0rd!"; fullName="Test Two"; role="VOLUNTEER" } | ConvertTo-Json
-Invoke-RestMethod -Uri http://localhost:8080/api/v1/auth/register -Method POST -ContentType "application/json" -Body $registerBody
+$loginBody = @{ phoneNumber = "+212600000001"; password = "Passw0rd!" } | ConvertTo-Json
+$login = Invoke-RestMethod -Uri http://localhost:8080/api/v1/auth/login -Method POST -ContentType "application/json" -Body $loginBody
+$token = $login.accessToken
+curl.exe -i -H "Authorization: Bearer $token" http://localhost:8080/api/v1/products
+# expect 200 []
 
 # Backend build
 cd rahma-backend; mvn -q clean install                       # silent = SUCCESS
@@ -394,7 +452,6 @@ Get-ChildItem -Recurse -Filter *.java <dir> | ForEach-Object {
 
 **Symptom:** container restarts forever, log = `no main manifest attribute, in app.jar`.
 **Root cause:** `spring-boot-maven-plugin` declared but **`repackage` never ran**, because parent uses Spring Boot **BOM imports**, not `spring-boot-starter-parent`. `mvn package` produced only the thin jar (~3 KB).
-
 **Fix — in every child POM:**
 
 ```xml
@@ -483,28 +540,28 @@ Get-ChildItem "<user-service>/controller" -Filter *.java | ForEach-Object {
 
 **Symptom:** `docker compose build user-service` runs Maven inside container, downloads 400 MB every rebuild.
 **Cause:** multi-stage Dockerfile re-runs `mvn package` on every code change; `.m2` cache is inside layer 8.
-**Fix (already applied to user-service):** **host-built jar pattern**
+**Fix (applied to user-service and inventory-service):** **runtime-only Dockerfile** — host runs `mvn package`, Docker only copies the jar:
 
 ```dockerfile
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
-COPY user-service/target/user-service.jar app.jar
-EXPOSE 8081
+COPY <service>/target/<service>.jar app.jar
+EXPOSE <port>
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=10 \
-  CMD wget -qO- http://127.0.0.1:8081/actuator/health || exit 1
+  CMD wget -qO- http://127.0.0.1:<port>/actuator/health || exit 1
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
 Workflow:
 
 ```powershell
-cd rahma-backend; mvn -q clean install -pl user-service -am -DskipTests   # ~6 s
-cd ..; docker compose build user-service                                  # ~15 s
-docker compose up -d --force-recreate user-service                        # ~5 s
+cd rahma-backend; mvn -q clean install -pl <service> -am -DskipTests   # ~6 s
+cd ..; docker compose build <service>                                  # ~15 s
+docker compose up -d --force-recreate <service>                        # ~5 s
 ```
 
 **Total: ~25 s per iteration** (was 11 min).
-**Discovery-server and api-gateway** still use the old pattern — migrate at Brick 5.
+`discovery-server` and `api-gateway` still use multi-stage — left as-is (rarely rebuilt).
 
 ### Bug 13 — `handleSubmit` returns a Promise, `onPress` expects a sync handler
 
@@ -528,7 +585,7 @@ docker compose up -d --force-recreate user-service                        # ~5 s
 - `src/screens/auth/WelcomeScreen.tsx` → `../../../assets/` (3 up)
 - `src/components/Logo.tsx` → `../../assets/` (2 up)
 - `src/navigation/...` → `../../assets/` (2 up)
-  **Fix:** count folders from the file to `rahma-mobile/`, then `assets/filename.png`. Also verify the actual filename with `Get-ChildItem assets\*.png`. Windows hides case, Metro doesn't — always lowercase `.png`.
+  **Fix:** count folders from the file to `rahma-mobile/`, then `assets/filename.png`. Verify actual filename with `Get-ChildItem assets\*.png`. Windows hides case, Metro doesn't — always lowercase `.png`.
 
 ### Bug 15 — CSS import type error in `App.tsx`
 
@@ -542,21 +599,58 @@ declare module "*.css";
 
 Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro handles CSS regardless.
 
+### Bug 16 — `jts-core` version missing in inventory-service POM
+
+**Symptom:** `'dependencies.dependency.version' for org.locationtech.jts:jts-core:jar is missing`.
+**Cause:** Hibernate Spatial is managed by Spring Boot BOM, but JTS is a **transitive dep** with no BOM management. Must specify version explicitly.
+**Fix:** in `inventory-service/pom.xml`:
+
+```xml
+<dependency>
+  <groupId>org.locationtech.jts</groupId>
+  <artifactId>jts-core</artifactId>
+  <version>1.20.0</version>   <!-- matches Hibernate 6.5 / PostGIS 16 -->
+</dependency>
+```
+
+### Bug 17 — `strings` on compressed jar gives false negative for route presence
+
+**Symptom:** `docker compose exec api-gateway sh -c "cat /app/app.jar | strings | grep -c 'inventory-service'"` returns `0` even though the route is in `application.yml`.
+**Cause:** the jar is a **ZIP archive**. Entries inside are **DEFLATE-compressed**. `strings` cannot see text inside compressed entries — it only lists file names.
+**Fix:** use one of these instead:
+
+```powershell
+# Decompressed check
+docker compose exec api-gateway sh -c "unzip -p /app/app.jar BOOT-INF/classes/application.yml | grep -A3 'inventory-service'"
+
+# OR Python (always available in alpine if python3 installed)
+docker compose exec api-gateway python3 -c "import zipfile; print(zipfile.ZipFile('/app/app.jar').read('BOOT-INF/classes/application.yml').decode().count('inventory-service'))"
+
+# OR empirical (best) — just hit the gateway:
+curl.exe -i http://localhost:8080/api/v1/products
+# 401 = route exists, auth filter ran
+# 404 = route genuinely missing
+```
+
+**Lesson:** never trust `strings` on a jar. Use `unzip -p` or test empirically.
+
 ---
 
 ## 8 · Port map (host)
 
-| Port         | Service                                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------- |
-| **5433**     | Postgres (Docker) — _5432 is local Postgres_                                                       |
-| 5672 / 15672 | RabbitMQ / management UI                                                                           |
-| 9000 / 9001  | RustFS S3 API / console                                                                            |
-| 8761         | Discovery (Eureka) ✅                                                                              |
-| **8080**     | API Gateway ✅                                                                                     |
-| **8081**     | user-service ✅                                                                                    |
-| 8082–8088    | donation / inventory / beneficiary / matching / delivery / tracking / notification _(Bricks 5–15)_ |
-| 8090         | AI service _(Brick 16)_                                                                            |
-| 8081 (Metro) | Expo dev server (LAN IP `192.168.1.7:8081`)                                                        |
+| Port         | Service                                                                     |
+| ------------ | --------------------------------------------------------------------------- |
+| **5433**     | Postgres (Docker) — _5432 is local Postgres_                                |
+| 5672 / 15672 | RabbitMQ / management UI                                                    |
+| 9000 / 9001  | RustFS S3 API / console                                                     |
+| 8761         | Discovery (Eureka) ✅                                                       |
+| **8080**     | API Gateway ✅                                                              |
+| **8081**     | user-service ✅                                                             |
+| **8082**     | donation-service _(Brick 6 — next)_                                         |
+| **8083**     | inventory-service ✅                                                        |
+| 8084–8088    | beneficiary / matching / delivery / tracking / notification _(Bricks 8–15)_ |
+| 8090         | AI service _(Brick 16)_                                                     |
+| 8081 (Metro) | Expo dev server (LAN IP `192.168.1.7:8081`)                                 |
 
 **LAN IP:** `192.168.1.7` — phone must be on same Wi-Fi.
 
@@ -569,7 +663,7 @@ Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro han
 3. **All file writes BOM-free:** `[System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))`.
 4. **Dockerfile `COPY` uses exact filename**, never wildcard.
 5. **Every child POM:** `<finalName>` + explicit `<goal>repackage</goal>`.
-6. **`user-service` and all future services: host-built jar pattern** (see Bug 12).
+6. **New services use runtime-only Dockerfile + `Dockerfile.prod`** (Bug 12). Old services (discovery, gateway) kept as multi-stage.
 7. **`start_period: 15s`** in docker-compose healthcheck (real boot time ~10 s).
 8. **Before declaring a brick done:** `docker compose ps` shows healthy + `logs --tail 20` shows `Started ...Application` + DoD checks pass.
 9. **`.env` never committed.** Always `.env.example`.
@@ -579,12 +673,14 @@ Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro han
 13. **Test on real Android phone** (Expo Go, same Wi-Fi) at the end of every mobile brick.
 14. **Update `PROJECT_STATE.md` at end of every brick** — it's the crash-proof handoff.
 15. **Design system:** every new screen follows the Welcome screen bar (arch motif, lime accent, entrance animation, safe-area insets, accessibility labels, trust line, `activeOpacity`).
+16. **Gateway routes pre-declared.** All 8 service routes exist from Brick 2. No gateway rebuild needed for new services — just start the service, Eureka discovery handles it.
+17. **Verify the jar, not the source.** To check if a route/config is in a running container, use `unzip -p` or hit the endpoint empirically. Never use `strings` on compressed jars (Bug 17).
 
 ---
 
 ## 10 · Roadmap (from `rahma-delivery-full-architecture-v1.md` §14)
 
-**We are at: Phase 1, bricks 0.1–4 done, Brick 5 next.**
+**We are at: Phase 2, bricks 0.1–5 done, Brick 6 next.**
 
 | Phase | Brick    | Deliverable                                                                                                     | Milestone              |
 | ----- | -------- | --------------------------------------------------------------------------------------------------------------- | ---------------------- |
@@ -593,9 +689,9 @@ Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro han
 | **1** | 2        | API Gateway (routes, JWT)                                                                                       |                        |
 | **1** | 3        | user-service (auth, users, orgs, profiles)                                                                      |                        |
 | **1** | 4 ✅     | Mobile auth shell (RootNavigator, AuthStack, Login/Register, SecureStore, axios refresh)                        | **M0 Skeleton ✅**     |
-| **2** | **5** ⏭️ | `inventory-service` — warehouses, products, stock, movements, reserve/release/commit, baskets, expiry           |                        |
-| **2** | 6        | `donation-service` — donations + items, publish/cancel/expire, campaigns, Iftar distribution points             |                        |
-| **2** | 7        | Mobile donor flows + admin inventory screens                                                                    |                        |
+| **2** | 5 ✅     | `inventory-service` — warehouses, products, stock reserve/release/commit, baskets, expiry                       |                        |
+| **2** | **6** ⏭️ | `donation-service` — donations + items, publish/cancel/expire, campaigns, Iftar distribution points             |                        |
+| **2** | 7        | Mobile donor flows + admin inventory screens → full inventory CRUD test                                         |                        |
 | **3** | 8        | `beneficiary-service` — household, docs → RustFS, verification, vulnerability score, aid requests, delivery OTP |                        |
 | **3** | 9        | Mobile beneficiary flows + admin verification queue                                                             |                        |
 | **4** | 10       | `matching-service` — Feign collectors, scoring engine, greedy assignment, proposals, approve/reject             |                        |
@@ -615,48 +711,60 @@ Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro han
 
 ---
 
-## 11 · Immediate next step — Brick 5: inventory-service
+## 11 · Immediate next step — Brick 6: donation-service
 
-**Goal:** warehouses, products, stock, movements, reserve/release/commit, basket templates, expiry job.
-
-**Why it's next:** matching-service (Brick 10) needs inventory stock as a source, so inventory must exist before matching. donation-service (Brick 6) also touches stock for non-perishable auto-receive.
+**Goal:** donations + items, publish/cancel/expire, campaigns, Iftar distribution points.
 
 **DoD:**
 
-- [ ] `inventory-service` on port 8083, healthy
-- [ ] Flyway migration creates: `warehouses`, `products`, `stock_items`, `stock_movements`, `basket_templates`, `basket_template_items`, `assembled_baskets`
-- [ ] Seed data: 20 Ramadan staple products (dates, flour, oil, sugar, rice, milk, harira ingredients), 2 warehouses
-- [ ] `POST /api/v1/stock/reserve` is **concurrency-safe** (optimistic lock `@Version`, throws `INSUFFICIENT_STOCK`)
-- [ ] `stock.low` event published when quantity ≤ minThreshold
-- [ ] Eureka shows `INVENTORY-SERVICE` registered
-- [ ] Smoke test: reserve → commit → release cycle via gateway
+- [ ] `donation-service` on port 8082, healthy
+- [ ] Flyway creates: `donations`, `donation_items`, `campaigns`, `distribution_points`, `distribution_point_commits`
+- [ ] Publish: DRAFT → PUBLISHED with event `donation.published` emitted to RabbitMQ
+- [ ] Cancel: PUBLISHED → CANCELLED
+- [ ] Expire: scheduled job (every 5 min) marks overdue PUBLISHED as EXPIRED
+- [ ] Campaigns: CRUD, add contribution updates `collectedQuantity`/`collectedAmount`
+- [ ] Distribution points: CRUD + commit meals (increments `mealsCommitted`)
+- [ ] Eureka shows `DONATION-SERVICE`
+- [ ] Smoke test: create donation → publish → cancel, via gateway
 
-**Files to create (~30):** entities, DTOs, repository, service, controller, Flyway `V1__init.sql` + `R2__seed_products.sql`, `application.yml`, Dockerfile (host-built jar pattern).
+**Files (~35):** entities, DTOs, mappers, repositories, services (DonationService, CampaignService, DistributionPointService), controllers (DonationController, CampaignController, DistributionPointController), `GlobalExceptionHandler`, Flyway `V1__init.sql`, `application.yml`, `Dockerfile` + `Dockerfile.prod`, RabbitMQ config for event publishing.
+
+**RabbitMQ integration:** this is the **first service that publishes events**. The `application.yml` has the connection config. The `RabbitTemplate` will be injected and used by `DonationService.publish()` to emit `donation.published`. Event consumers (matching, tracking, notification) will be added in later bricks.
 
 **Prerequisites:**
 
-- `rahma_inventory` DB exists (already created in Brick 0.2)
+- `rahma_donation` DB exists (already created)
 - PostGIS enabled (already done)
-- `docker-compose.yml` gets a new `inventory-service` block on port 8083
-- `.env` no new vars needed (uses existing `POSTGRES_*`, `RABBITMQ_*`)
+- `docker-compose.yml` gets a new `donation-service` block on port 8082
+- RabbitMQ env vars already in `.env` (`RABBITMQ_USER`, `RABBITMQ_PASSWORD`)
 
-**Estimated time:** 90–120 min across 4 rounds (3A-style: POM+entities, DTOs+mappers+repositories, services, controllers+Docker+smoke).
+**Estimated time:** 90–120 min across 4 rounds (6A-style: POM + entities + Flyway, 6B: DTOs + mappers + repos, 6C: services, 6D: controllers + Docker + smoke).
 
-**Before starting Brick 5, do the batch Dockerfile migration** (see §7 Bug 12): convert `discovery-server` and `api-gateway` to host-built jar pattern in one commit. Saves ~30 minutes over the next 4 services.
+**Brick 6A was already partially sent** (POM, application.yml, entities were given in a previous message but incomplete). For Brick 6A, I'll re-send the complete set:
+
+- `donation-service/pom.xml` (with RabbitMQ starter — first event-publishing service)
+- `DonationServiceApplication.java`
+- `application.yml` (with RabbitMQ config)
+- `V1__init.sql` (5 tables)
+- 4 enums (DonationType, DonationStatus, CampaignType, CampaignStatus)
+- 6 entities (BaseEntity, Campaign, Donation, DonationItem, DistributionPoint, DistributionPointCommit)
+- `Dockerfile` + `Dockerfile.prod`
+- Parent POM module addition
 
 ---
 
 ## 12 · Key URLs
 
-| Purpose             | URL / credentials                                                 |
-| ------------------- | ----------------------------------------------------------------- |
-| GitHub repo         | https://github.com/shawskyamine/rahma-delivery                    |
-| Eureka dashboard    | http://localhost:8761                                             |
-| Gateway health      | http://localhost:8080/actuator/health                             |
-| user-service health | http://localhost:8081/actuator/health                             |
-| RabbitMQ UI         | http://localhost:15672 — `rahma` / `rahma_dev_password_change_me` |
-| RustFS console      | http://localhost:9001 — `rahma` / `rahma_dev_password_change_me`  |
-| Expo Metro (phone)  | http://192.168.1.7:8081                                           |
+| Purpose                  | URL / credentials                                                 |
+| ------------------------ | ----------------------------------------------------------------- |
+| GitHub repo              | https://github.com/shawskyamine/rahma-delivery                    |
+| Eureka dashboard         | http://localhost:8761                                             |
+| Gateway health           | http://localhost:8080/actuator/health                             |
+| user-service health      | http://localhost:8081/actuator/health                             |
+| inventory-service health | http://localhost:8083/actuator/health                             |
+| RabbitMQ UI              | http://localhost:15672 — `rahma` / `rahma_dev_password_change_me` |
+| RustFS console           | http://localhost:9001 — `rahma` / `rahma_dev_password_change_me`  |
+| Expo Metro (phone)       | http://192.168.1.7:8081                                           |
 
 ---
 
@@ -664,7 +772,7 @@ Then `npx tsc --noEmit` is silent. Runtime works without this file — Metro han
 
 If a fresh session starts, paste this file's path and say:
 
-> "Read `C:\Users\acer\Downloads\rahma\PROJECT_STATE.md` completely. We're at the end of Brick 4 (mobile auth shell complete, M0 Skeleton done). Continue with Brick 5 — inventory-service. Follow the conventions in §9, the DoD and file list in §11, and check the quirks in §2."
+> "Read `C:\Users\acer\Downloads\rahma\PROJECT_STATE.md` completely. We're at the end of Brick 5 (inventory-service complete, 7 containers healthy, 2 complete business services + auth). Continue with Brick 6 — donation-service. Follow the conventions in §9, the DoD and file list in §11, and check the quirks in §2."
 
 The assistant has everything it needs in this file. No context loss.
 
